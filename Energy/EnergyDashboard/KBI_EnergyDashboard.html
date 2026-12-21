@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KBI · Редактор энергетической панели</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--line:#2c3949;--mint:#61e5c4;--muted:#a1b1c6;--panel:#151e2a}
+body{margin:0;background:#0c121b;color:#edf4ff;font:14px "Segoe UI",sans-serif}
+header,.row,.between,nav{display:flex;align-items:center;gap:10px}
+header{height:74px;padding:0 2.4vw;background:#111a26;border-bottom:1px solid var(--line)}
+.logo{font:900 italic 23px Arial;letter-spacing:-1px;display:flex;align-items:center;gap:6px}
+.logo:before{content:"";width:27px;height:21px;background:repeating-linear-gradient(90deg,var(--mint) 0 7px,transparent 7px 10px);transform:skew(-22deg)}
+h1{font-size:17px;font-weight:600;border-left:1px solid #384657;padding-left:20px;margin-left:10px}
+small,.hint,label{font-size:12px;color:var(--muted)}
+button,input,select,textarea{font:inherit;color:inherit;background:#0e1621;border:1px solid #344355;border-radius:7px;min-width:0;padding:9px 10px}
+button,select,input[type=color],input[type=range]{cursor:pointer}
+button{background:#202d3d;font-weight:600}
+button:hover{border-color:var(--mint)}
+:focus-visible{outline:2px solid #61e5c4;outline-offset:1px}
+button:disabled{opacity:.45;cursor:default}
+.primary{margin-left:auto;background:var(--mint);color:#082728;padding:11px 18px}
+.primary:hover{background:#98ffde}
+main{max-width:1750px;margin:auto;padding:20px 2.4vw;display:grid;grid-template-columns:278px minmax(390px,1fr) minmax(325px,26%);gap:16px;align-items:start}
+section{background:var(--panel);border:1px solid var(--line);border-radius:13px;overflow:hidden}
+article{padding:16px}
+article+article{border-top:1px solid var(--line)}
+h2{font-size:16px;margin:0;font-weight:600}
+.between{justify-content:space-between}
+input,select,textarea{width:100%;font-size:14px}
+label{display:block;margin-top:12px;flex:1;min-width:0}
+label>input,label>select{margin-top:5px}
+.cols{display:grid;grid-template-columns:repeat(2,1fr);gap:0 12px}
+.tiny{font-size:12px;padding:6px 9px}
+.mint,output{color:var(--mint)}
+.danger{color:#ff979b}
+.hint{line-height:1.55;margin:9px 0 0}
+nav{padding:13px 15px;flex-wrap:wrap}
+nav select{width:auto;flex:1}
+nav input{width:78px}
+#stage{position:relative;display:grid;place-items:center;min-height:395px;padding:26px 20px;background:radial-gradient(#253344 1px,transparent 1px) 0 0/18px 18px,#0b111a;border-block:1px solid var(--line)}
+canvas{touch-action:none;display:block;cursor:pointer;box-shadow:0 0 0 5px #303f50,0 0 0 7px #080f19,0 15px 26px #0007;border-radius:2px;max-width:100%}
+footer{padding:12px 16px;color:var(--muted);font:12px Consolas,monospace}
+#inspector .row button{flex:1}
+#list{max-width:92px}
+#raw{font:13px/1.58 Consolas,monospace;color:#c5ddfa;margin-top:14px;padding:12px;resize:vertical;min-height:130px;height:247px;overflow-wrap:anywhere;white-space:pre-wrap}
+#test{width:100%;margin-top:12px}
+#meters label{margin:9px 0 0;display:grid;grid-template-columns:1fr 80px;gap:4px 10px;align-items:center}
+#meters input[type=number]{grid-row:span 2;font:13px Consolas,monospace;padding:6px}
+input[type=range]{margin:0;padding:0;height:14px;accent-color:var(--mint)}
+#msg{white-space:pre-wrap;font-size:13px;line-height:1.45;margin-top:8px}
+#color{height:36px;padding:3px}
+#custom[hidden]{display:none}
+#custom{padding:0 16px 13px}
+#custom input{max-width:105px}
+#notice{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--mint);color:#102a31;border-radius:8px;padding:12px 18px;font-weight:600}
+#notice:empty{display:none}
+@media(max-width:1110px){main{grid-template-columns:270px 1fr}#right{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr}#right article{border:0}}
+@media(max-width:720px){main,#right{display:flex;flex-direction:column}section{width:100%}#middle{order:-1}header h1,header small{display:none}header{height:60px}#stage{min-height:200px}nav{gap:6px}.primary{padding:9px}}
+</style>
+<header><div class="logo">KBI</div><h1>Редактор энергетической панели</h1><small>v2.1.0</small>
+<button class="primary" id="copy">Копировать Custom Data</button></header>
+<main>
+<section>
+<article>
+<div class="between"><h2>Сетка</h2><button class="tiny" id="add">＋ Виджет</button></div>
+<div class="cols">
+<label>Столбцы<input id="cols" type="number" min="1" max="24"></label>
+<label>Строки<input id="rows" type="number" min="1" max="24"></label>
+<label>Масштаб текста<input id="scale" type="number" min=".25" max="3" step=".05"></label>
+<label>№ поверхности<input id="surface" type="number" min="0"></label>
+</div>
+</article>
+<article id="inspector">
+<div class="between"><h2>Виджет</h2><select aria-label="Выбрать виджет" id="list"></select></div>
+<label>Показатель<select id="kind"></select></label>
+<label>Подпись<input id="title"></label>
+<label>Группа блоков<input id="group" placeholder="Вся база" list="groups"></label>
+<datalist id="groups"></datalist>
+<div class="cols">
+<label>Столбец<input id="x" type="number" min="1" max="24"></label>
+<label>Строка<input id="y" type="number" min="1" max="24"></label>
+<label>Ширина<input id="w" type="number" min="1" max="24"></label>
+<label>Высота<input id="h" type="number" min="1" max="24"></label>
+</div>
+<label>Вид<select id="style"><option value="Bar">Горизонтальная полоса</option><option value="Vertical">Вертикальная полоса</option><option value="Compact">Крупное число</option></select></label>
+<div class="cols"><label>Масштаб<input id="zoom" type="number" min=".25" max="3" step=".05"></label>
+<label>Цвет<input id="color" type="color"></label></div>
+<div class="row" style="margin-top:14px"><button class="tiny" id="auto">Автоцвет</button><button class="tiny danger" id="remove">Удалить</button></div>
+</article>
+</section>
+<section id="middle">
+<nav><select id="format" aria-label="Формат экрана"><option value="512,512">Квадратный LCD</option><option value="1024,512">Широкий LCD</option><option value="512,1024">Вертикальный LCD</option><option value="512,256">Кокпит 2∶1</option><option value="">Свой размер</option></select>
+<select id="page" aria-label="Поверхность"></select>
+<button id="clean" class="tiny">Без выделения</button></nav>
+<div class="row" id="custom" hidden>Ширина <input type="number" id="width" value="640" min="32" max="4096"> × Высота <input type="number" id="height" value="480" min="32" max="4096"></div>
+<div id="stage"><canvas id="lcd" aria-label="Предпросмотр игровой панели"></canvas></div>
+<footer class="between"><span id="dims"></span><span id="count"></span></footer>
+<article>
+<div class="between"><h2>Настройка в игре</h2><button id="reset" class="tiny">Вернуть пример</button></div>
+<p class="hint">Тяните за центр для перемещения или обмена, за край или угол для изменения размера. Красная рамка означает конфликт. Esc отменяет перенос. Нажмите на свободную ячейку для добавления. В заполненной сетке кнопка «＋ Виджет» добавит строку. Нумерация ячеек начинается с 1.</p>
+<p class="hint">Добавьте <b>[KBI]</b> в имя LCD или кокпита и вставьте Custom Data в пользовательские данные блока. Для LCD оставьте № 0. Для кокпита можно вставить несколько разделов [KBI.Power.N] и переключать их над экраном. Запустите скрипт с аргументом REFRESH.</p>
+</article>
+</section>
+<section id="right">
+<article>
+<div class="between"><h2>Custom Data</h2><button class="tiny" id="undo">Отменить правку</button></div>
+<textarea id="raw" spellcheck="false" aria-label="Custom Data"></textarea>
+<div id="msg" role="status"></div>
+</article>
+<article>
+<div class="between"><h2>Тестовые показания</h2><button class="tiny" id="defaults">Сбросить</button></div>
+<select id="test" aria-label="Группа для проверки"></select>
+<div id="meters"></div>
+<p class="hint">Прогноз АКБ моделирует постоянную разницу зарядки и отдачи. В игре используется изменение запаса за 30 секунд. Для каждой группы задаются независимые данные. Предел нагрузки всегда берётся по всей базе. Размер LCD и тестовые показания в Custom Data не записываются.</p>
+</article>
+</section>
+</main><div role="status" id="notice"></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const example=`[KBI.Power.0]
+Grid=2,3
+Scale=1
+W1=Battery|1,1,2,1||Заряд базы|1.1
+W2=Generation|1,2,1,1
+W3=Load|2,2,1,1
+W4=Generation|1,3,1,1|[KBI] Wind|Ветряки|1|Vertical|78,205,255
+W5=Generation|2,3,1,1|[KBI] Reactors|Реакторы|1|Vertical|183,154,255`;
+const kinds={Battery:'Заряд АКБ',Generation:'Выработка',Load:'Потребление',Balance:'Баланс',Charge:'Зарядка АКБ',Discharge:'Отдача АКБ',Active:'Источники'};
+const ids=['x','y','w','h'], fields=['kind','title','group',...ids,'style','zoom','color'];
+const hex=a=>'#'+a.map(n=>n.toString(16).padStart(2,'0')).join('');
+const rgb=s=>s.slice(1).match(/../g).map(x=>parseInt(x,16));
+const options=(id,pairs,val)=>{$(id).replaceChildren(...pairs.map(([v,t])=>new Option(t,v)));$(id).value=val};
+options('kind',Object.entries(kinds),'Battery');
+let pages,p,selected=1,valid=false,last='',historyStack=[],clean=false,timer;
+function toast(text){$('notice').textContent=text;clearTimeout(timer);timer=setTimeout(()=>$('notice').textContent='',2900)}
+function check(ok,msg){if(!ok)throw Error(msg)}
+function scale(s){if(!s)return 1;check(/^(?:\d+\.?\d*|\.\d+)$/.test(s)&&+s>=.25&&+s<=3,'Масштаб от 0.25 до 3');return +s}
+function nums(s,n,color=false){
+ const a=s.split(',').map(v=>v.trim());
+ check(a.length===n&&a.every(v=>/^\d+$/.test(v)&&+v>=(color?0:1)&&+v<=(color?255:24)),color?'Цвет в формате R,G,B от 0 до 255':'Нужно '+n+' целых чисел от 1 до 24');
+ return a.map(Number)
+}
+function parse(text){
+ const result=[],lines=text.split('\n');let q=null;
+ lines.forEach((s,i)=>{
+  s=s.trim();if(!s||s.startsWith(';'))return;
+  try{
+   if(s.startsWith('[')){
+    check(s.endsWith(']'),'Закройте заголовок раздела');
+    if(q)q.end=i;q=null;
+    if(!s.startsWith('[KBI.Power.'))return;
+    const match=s.match(/^\[KBI\.Power\.(0|[1-9]\d*)\]$/);
+    check(match&&+match[1]<=2147483647,'Проверьте номер поверхности');
+    const id=+match[1];check(!result.some(t=>t.id===id),'Повтор поверхности '+id);
+    q={id,start:i,end:lines.length,scale:1,items:[],keys:new Map()};result.push(q);return;
+   }
+   if(!q)return;
+   const eq=s.indexOf('='),key=s.slice(0,eq).trim(),v=s.slice(eq+1).trim();
+   check(eq>0&&!q.keys.has(key),'Проверьте ключ или повтор строки');
+   q.keys.set(key,i);
+   if(key==='Grid'){[q.cols,q.rows]=nums(v,2);return}
+   if(key==='Scale'){q.scale=scale(v);return}
+   check(/^W([1-9]|1\d|2[0-4])$/.test(key),'Ожидается Grid, Scale или W1…W24');
+   const [kind,rect,group='',title='',z='',style='',tint='',...extra]=v.split('|').map(f=>f.trim());
+   check(Object.hasOwn(kinds,kind)&&rect&&!extra.length,'Проверьте показатель и поля виджета');
+   check(['','Bar','Vertical','Compact'].includes(style),'Допустимы Bar, Vertical, Compact');
+   const [x,y,w,h]=nums(rect,4);
+   q.items.push({id:+key.slice(1),kind,x,y,w,h,group,title,zoom:scale(z),style:style||'Bar',color:tint?hex(nums(tint,3,true)):''});
+  }catch(e){throw Error('Строка '+(i+1)+' · '+e.message)}
+ });
+ check(result.length,'Добавьте раздел [KBI.Power.0]');
+ for(const t of result){
+  const prefix='Экран '+t.id+' · ';
+  check(t.cols&&t.items.length,prefix+'нужны Grid и хотя бы один виджет');
+  t.items.sort((a,b)=>a.id-b.id);
+  t.cells=new Map();
+  for(const m of t.items){
+   check(m.x+m.w-1<=t.cols&&m.y+m.h-1<=t.rows,prefix+'W'+m.id+' выходит за сетку');
+   for(let x=m.x;x<m.x+m.w;x++)for(let y=m.y;y<m.y+m.h;y++){
+    let key=x+','+y;
+    check(!t.cells.has(key),prefix+'W'+m.id+' пересекает W'+t.cells.get(key));t.cells.set(key,m.id)
+   }
+  }
+ }
+ return result;
+}
+function encode(m){
+ const a=[m.kind,[m.x,m.y,m.w,m.h].join(','),m.group,m.title,m.zoom===1?'':m.zoom,m.style==='Bar'?'':m.style,m.color?rgb(m.color).join(','):''];
+ while(a.at(-1)==='')a.pop();return a.join('|')
+}
+function current(){return p.items.find(m=>m.id===selected)}
+function sync(text,id=p?.id,sel=selected,mode='form'){
+ try{
+  const next=parse(text);
+  if(last&&last!==text&&mode!=='undo'){
+   historyStack.push(last);if(historyStack.length>80)historyStack.shift();
+  }
+  pages=next;p=pages.find(t=>t.id===id)||pages[0];selected=p.items.some(m=>m.id===sel)?sel:p.items[0].id;
+  valid=true;last=text;
+  if(mode!=='raw')$('raw').value=text;
+  $('msg').className='mint';$('msg').textContent='✓  Раскладка проверена';
+ }catch(e){
+  if(mode!=='raw'){toast(e.message);fill();return}
+  valid=false;$('msg').className='danger';$('msg').textContent=e.message+'. Показан последний корректный вариант.';
+ }
+ fill()
+}
+function fill(){
+ const m=current();
+ for(const id of ['cols','rows','scale'])$(id).value=p[id];
+ $('surface').value=p.id;
+ options('page',pages.map(t=>[t.id,'Экран '+t.id]),p.id);
+ options('list',p.items.map(t=>[t.id,'W'+t.id]),selected);
+ for(const id of fields){
+  if(document.activeElement===$(id)&&['title','group'].includes(id)&&$(id).value.trim()===m[id])continue;
+  $(id).value=id==='color'?m.color||reading(m).color:m[id];
+ }
+ $('title').placeholder=kinds[m.kind];
+ $('auto').textContent=m.color?'Вернуть авто':'✓ Автоцвет';
+ document.querySelectorAll('main>section:first-child input, main>section:first-child select,main>section:first-child button,#page').forEach(el=>el.disabled=!valid);
+ $('copy').disabled=!valid;$('remove').disabled=!valid||p.items.length===1;
+ $('undo').disabled=valid&&!historyStack.length;
+ const groups=[...new Set(['','[KBI] Wind','[KBI] Reactors',...pages.flatMap(t=>t.items.map(v=>v.group))])];
+ $('groups').replaceChildren(...groups.slice(1).map(s=>new Option(s,s)));
+ options('test',groups.map(s=>[s,s||'Вся база']),m.group);
+ sliders();draw()
+}
+function edit(changes,id=p.id,sel=selected){
+ if(!valid)return;
+ const lines=last.split('\n'),add=[];
+ for(const [k,v] of Object.entries(changes)){
+  if(k==='surface'){lines[p.start]='[KBI.Power.'+v+']';continue}
+  const i=p.keys.get(k),line=v===null?null:k+'='+v;
+  if(i===undefined)add.push(line);else lines[i]=line;
+ }
+ lines.splice(p.end,0,...add);
+ sync(lines.filter(s=>s!==null).join('\n'),id,sel)
+}
+$('raw').oninput=()=>sync($('raw').value,p.id,selected,'raw');
+$('undo').onclick=()=>sync(valid?historyStack.pop():last,p.id,selected,'undo');
+$('reset').onclick=()=>sync(example,0,1);
+$('page').onchange=()=>sync(last,+$('page').value,1);
+$('list').onchange=()=>{selected=+$('list').value;fill()};
+$('surface').onchange=e=>edit({surface:e.target.value},+e.target.value);
+$('cols').onchange=$('rows').onchange=()=>edit({Grid:$('cols').value+','+$('rows').value});
+$('scale').onchange=()=>edit({Scale:$('scale').value});
+function change(id,val){
+ if(typeof val==='string'&&val.includes('|')){toast('Символ | разделяет поля');fill();return}
+ if(id==='zoom'&&!val){fill();return}
+ const m={...current(),[id]:typeof val==='string'?val.trim():val};
+ edit({['W'+selected]:encode(m)})
+}
+for(const id of fields)$(id)[['group','title','color'].includes(id)?'oninput':'onchange']=()=>change(id,$(id).value);
+$('auto').onclick=()=>change('color','');
+$('remove').onclick=()=>edit({['W'+selected]:null});
+function add(x,y){
+ if(!valid)return;
+ if(p.items.length>=24)return toast('Допускается до 24 виджетов');
+ let id=1;while(p.keys.has('W'+id))id++;
+ const changes={};
+ if(!x){
+  outer:for(let j=1;j<=p.rows;j++)for(let i=1;i<=p.cols;i++)if(!p.cells.has(i+','+j)){x=i;y=j;break outer}
+  if(!x){if(p.rows===24)return toast('Освободите ячейку');x=1;y=p.rows+1;changes.Grid=p.cols+','+y}
+ }
+ changes['W'+id]='Generation|'+x+','+y+',1,1';edit(changes,p.id,id)
+}
+$('add').onclick=()=>add();
+$('copy').onclick=async()=>{
+ try{await navigator.clipboard.writeText(last)}catch{
+  $('raw').select();if(!document.execCommand('copy'))return toast('Текст выделен. Нажмите Ctrl+C')
+ }
+ toast('Custom Data скопированы')
+};
+const samples=new Map();
+function data(name){
+ if(!samples.has(name)){
+  const s={stored:18.72,capacity:24,output:8,maximum:12,load:5.4,input:2.6,maxIn:8,drain:0,maxOut:8,active:7,sources:10};
+  if(name==='[KBI] Wind')Object.assign(s,{output:4.8,maximum:6,active:6,sources:6});
+  if(name==='[KBI] Reactors')Object.assign(s,{output:3.2,maximum:6,active:1,sources:4});
+  samples.set(name,s)
+ }
+ return samples.get(name)
+}
+const controls=[
+ ['stored','Запас, МВт·ч',24,'capacity'],['capacity','Ёмкость, МВт·ч',60],
+ ['output','Выработка, МВт',12,'maximum'],['maximum','Макс. генерация, МВт',30],
+ ['load','Нагрузка, МВт',16],['input','Зарядка, МВт',8,'maxIn'],['maxIn','Макс. зарядка, МВт',20],
+ ['drain','Отдача АКБ, МВт',8,'maxOut'],['maxOut','Макс. отдача, МВт',20],
+ ['active','Работают, шт.',10,'sources'],['sources','Всего источников, шт.',30]
+];
+function sliders(){
+ const d=data($('test').value),box=$('meters');box.replaceChildren();
+ const refs=[];
+ function update(){
+  for(const [k,r,n,max,limit] of refs){
+   r.max=limit?Math.max(.01,d[limit]):Math.max(max,d[k]);
+   r.value=n.value=d[k]
+  }
+  draw()
+ }
+ for(const [k,name,max,limit] of controls){
+  const row=document.createElement('label'),n=document.createElement('input'),r=document.createElement('input');
+  n.type='number';r.type='range';n.min=r.min=0;n.step=r.step=['active','sources'].includes(k)?1:.01;
+  row.append(name,n,r);box.append(row);refs.push([k,r,n,max,limit]);
+  function set(el){
+   let v=Math.max(0,+el.value);if(n.step==='1')v=Math.round(v);
+   d[k]=limit?Math.min(d[limit],v):v;
+   for(const [key,,,cap] of controls)if(cap===k)d[key]=Math.min(d[key],d[k]);
+   update()
+  }
+  r.oninput=()=>set(r);n.onchange=()=>set(n);
+ }
+ update()
+}
+$('test').onchange=sliders;
+$('defaults').onclick=()=>{samples.delete($('test').value);sliders()};
+const cyan='#3acff2',green='#47e1a4',amber='#ffb945',red='#ff645c',ink='#deeffa',track='#293f4f';
+const metrics={Battery:['stored','capacity'],Generation:['output','maximum'],Load:['load'],Balance:[],Charge:['input','maxIn'],Discharge:['drain','maxOut'],Active:['active','sources']};
+const fmt=v=>String(+v.toFixed(Math.abs(v)<10?2:1));
+function reading(m){
+ const d=data(m.group),k=m.kind,[a,b]=metrics[k],signed=k==='Balance';
+ const v=signed?d.output-d.load:d[a],max=b?d[b]:data('').maximum,ratio=max?v/max:0;
+ let color=k==='Charge'||signed&&v>=0?green:k==='Discharge'?amber:signed?red:cyan;
+ if(k==='Load'||k==='Battery'){
+  const t=Math.max(0,Math.min(1,k==='Battery'?ratio:max?1-ratio:0))*2;
+  const from=rgb(t<1?red:amber),to=rgb(t<1?amber:green);
+  color=hex(from.map((v,i)=>Math.round(v+(to[i]-v)*(t<1?t:t-1))))
+ }
+ let error='';
+ if(['Battery','Charge','Discharge'].includes(k)&&!d.capacity)error='Нет АКБ';
+ if(['Generation','Active'].includes(k)&&!d.sources)error='Нет источников';
+ const unit=k==='Battery'?' МВт·ч':k==='Active'?' шт.':' МВт';
+ return {color:m.color||color,signed,ratio,error,pct:max&&!signed&&!error?Math.round(ratio*100)+'%':'',
+ value:(signed&&v>0?'+':'')+fmt(v)+(!signed&&max?' / '+fmt(max):'')+unit}
+}
+const canvas=$('lcd'),ctx=canvas.getContext('2d');
+let W,H,gap,head,dx,dy;
+function box(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x,y,w,h)}
+function label(s,x,y,w,h,scale,c,right=false){
+ ctx.font='100px Arial';const px=Math.min(w*100/Math.max(1,ctx.measureText(s).width),h*Math.min(1,.72*scale)*.85);
+ ctx.font=px+'px Arial';ctx.fillStyle=c;ctx.textBaseline='middle';ctx.textAlign=right?'right':'left';ctx.fillText(s,x,y)
+}
+function forecast(d){
+ const rate=d.input-d.drain;
+ if(!rate)return d.stored>=d.capacity?'Полный заряд':!d.stored?'Разряжено':'Заряд стабилен';
+ const left=rate>0?d.capacity-d.stored:d.stored;
+ if(left<=0)return rate>0?'Полный заряд':'Разряжено';
+ const min=Math.ceil(left*60/Math.abs(rate)-1e-9);
+ return (rate>0?'До полного заряда: ':'До разрядки: ')+(min>=60?Math.floor(min/60)+' ч ':'')+min%60+' мин'
+}
+function gauge(m){
+ let x=gap+(m.x-1)*dx,y=head+gap+(m.y-1)*dy,w=m.w*dx-gap,h=m.h*dy-gap;
+ const {ratio,color,signed,error,pct,value}=reading(m),scale=p.scale*m.zoom,wide=m.style!=='Bar',f=Math.min(1,Math.abs(ratio));
+ box(x,y,w,h,'#0f202e');
+ if(!clean&&m.id===selected){
+  ctx.strokeStyle='#61e5c4';ctx.lineWidth=Math.min(W,H)/300;ctx.strokeRect(x,y,w,h);
+  const grip=Math.min(w/6,h/6,7*W/canvas.clientWidth);
+  for(const i of [0,.5,1])for(const j of [0,.5,1])if(i!==.5||j!==.5)box(x+i*w-grip/2,y+j*h-grip/2,grip,grip,'#61e5c4')
+ }
+ const pad=Math.min(.055*w,.09*h);x+=pad;w-=2*pad;
+ if(m.kind==='Battery'&&!error){
+  label(forecast(data(m.group)),x,y+h*.89,w,h*.2,scale,ink);h*=.78
+ }
+ if(m.style==='Vertical'&&!error){
+  const bw=Math.min(w*.16,h*.18),bh=h*.8,top=y+h*.1,len=f*bh;
+  box(x,top,bw,bh,track);
+  if(signed){box(x,top+bh/2-(ratio>0?len/2:0),bw,len/2,color);box(x,top+bh/2-1,bw,2,ink)}
+  else box(x,top+bh-len,bw,len,color);
+  x+=bw+pad;w-=bw+pad
+ }
+ label(m.title||kinds[m.kind],x,y+.21*h,w*(!pct||wide?1:.65),.32*h,scale,ink);
+ if(error)return label(error,x,y+.67*h,w,.38*h,scale,amber);
+ if(wide){
+  label(pct||value,x,y+(pct?.51:.64)*h,w,(pct?.34:.48)*h,scale*1.3,color);
+  if(pct)label(value,x,y+.82*h,w,h*.26,scale,ink);return
+ }
+ if(pct)label(pct,x+w,y+.21*h,w*.32,h*.32,scale,color,true);
+ const bar=y+h*.45;box(x,bar,w,h*.13,track);
+ if(signed){box(x+w/2-(ratio<0?w*f/2:0),bar,w*f/2,h*.13,color);box(x+w/2-1,bar-h*.03,2,h*.19,ink)}
+ else box(x,bar,w*f,h*.13,color);
+ label(value,x,y+.78*h,w,.33*h,scale,ink)
+}
+function draw(){
+ if(!p)return;
+ const custom=!$('format').value;$('custom').hidden=!custom;
+ [W,H]=custom?['width','height'].map(id=>Math.max(32,Math.min(4096,Math.round(+$(id).value)))):$('format').value.split(',').map(Number);
+ const fit=Math.min(($('stage').clientWidth-42)/W,Math.max(390,innerHeight*.71)/H);
+ const res=Math.min(4,Math.max(1,fit*devicePixelRatio));
+ canvas.width=Math.round(W*res);canvas.height=Math.round(H*res);
+ canvas.style.width=W*fit+'px';canvas.style.height=H*fit+'px';ctx.scale(canvas.width/W,canvas.height/H);
+ gap=Math.min(W/(p.cols+1),H/(p.rows+1))*.045;head=Math.min(H*.14,W*.095);
+ dx=(W-gap)/p.cols;dy=(H-head-gap)/p.rows;
+ box(0,0,W,H,'#060e17');
+ label('[KBI] KOTBUZ INDUSTRIES',gap,head/2,W*.72,head*.8,1,cyan);
+ label('v2.1.0',W-gap,head/2,W*.2,head*.8,1,ink,true);
+ const visible=gesture?.preview||p;
+ if(!clean)for(let y=1;y<=p.rows;y++)for(let x=1;x<=p.cols;x++)if(!visible.cells.has(x+','+y)){
+  label('+',gap+(x-.6)*dx,head+(y-.5)*dy,dx*.24,dy*.4,1,'#476379')
+ }
+ visible.items.forEach(gauge);
+ if(gesture?.error){
+  const a=gesture.error;
+  ctx.strokeStyle=red;ctx.lineWidth=3*W/canvas.clientWidth;
+  for(const t of [gesture.m,a]){
+   const x=gap+(t.x-1)*dx,y=head+gap+(t.y-1)*dy,w=t.w*dx-gap,h=t.h*dy-gap;
+   box(x,y,w,h,'#ff334433');ctx.strokeRect(x,y,w,h)
+  }
+ }
+ $('dims').textContent=W+' × '+H+' px';$('count').textContent='Сетка '+p.cols+' × '+p.rows+' · Виджетов '+p.items.length;
+ if(!current().color)$('color').value=reading(current()).color
+}
+let gesture=null;
+function hit(e){
+ const r=canvas.getBoundingClientRect(),u=(e.clientX-r.left)*W/r.width,v=(e.clientY-r.top)*H/r.height;
+ const x=Math.floor((u-gap)/dx)+1,y=Math.floor((v-head-gap)/dy)+1;
+ const m=p.items.find(t=>t.id===p.cells.get(x+','+y));
+ let edge='';
+ if(m&&!clean){
+  const left=gap+(m.x-1)*dx,top=head+gap+(m.y-1)*dy;
+  const w=m.w*dx-gap,h=m.h*dy-gap;
+  const ex=Math.min(w*.24,9*W/r.width),ey=Math.min(h*.24,9*H/r.height);
+  edge=(v-top<ey?'n':top+h-v<ey?'s':'')+(u-left<ex?'w':left+w-u<ex?'e':'')
+ }
+ return {u,v,x,y,m,edge}
+}
+function move(e){
+ const point=hit(e),g=gesture;
+ if(!g){
+  canvas.style.cursor=!valid||clean?'pointer':point.edge?point.edge+'-resize':point.m?'grab':'crosshair';
+  return
+ }
+ if(g.pointer!==e.pointerId)return;
+ const sx=Math.round((point.u-g.u)/dx),sy=Math.round((point.v-g.v)/dy);
+ const a={...g.m},edge=g.edge;
+ if(!edge){a.x+=sx;a.y+=sy}
+ if(edge.includes('e'))a.w+=sx;
+ if(edge.includes('s'))a.h+=sy;
+ if(edge.includes('w')){a.x+=sx;a.w-=sx}
+ if(edge.includes('n')){a.y+=sy;a.h-=sy}
+ const changes=[a];
+ const overlap=b=>a.id!==b.id&&a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
+ const others=p.items.filter(overlap);
+ if(!edge&&others.length===1)changes.push({...others[0],x:g.m.x,y:g.m.y});
+ g.preview=null;g.error=null;g.text=last;
+ if(ids.some(k=>a[k]!==g.m[k])){
+  const lines=last.split('\n');
+  for(const t of changes){
+   const i=p.keys.get('W'+t.id),parts=lines[i].split('|');
+   parts[1]=ids.map(k=>t[k]).join(',');lines[i]=parts.join('|')
+  }
+  try{
+   check(a.x>0&&a.y>0&&a.w>0&&a.h>0,'Нужна хотя бы одна ячейка внутри сетки');
+   const text=lines.join('\n');
+   g.preview=parse(text).find(t=>t.id===p.id);g.text=text
+  }catch(err){g.error=a;g.reason=err.message}
+ }
+ $('raw').value=g.text;
+ for(const k of ids)$(k).value=g.preview?a[k]:g.m[k];
+ $('msg').className=g.error?'danger':'mint';
+ $('msg').textContent=g.error?g.reason:g.preview&&changes.length===2?'Обмен W'+a.id+' ↔ W'+changes[1].id:'✓  Раскладка проверена';
+ draw()
+}
+canvas.onpointerdown=e=>{
+ if(!valid||gesture||e.button!==0)return;
+ const point=hit(e),{m,x,y,edge}=point;
+ if(!m){
+  if(!clean&&x>=1&&y>=1&&x<=p.cols&&y<=p.rows)add(x,y);
+  return
+ }
+ selected=m.id;fill();
+ if(clean)return;
+ gesture={...point,pointer:e.pointerId,text:last};
+ canvas.setPointerCapture(e.pointerId);
+ canvas.style.cursor=edge?edge+'-resize':'grabbing';
+ e.preventDefault()
+};
+canvas.onpointermove=move;
+function finish(cancel){
+ const g=gesture;if(!g)return;
+ gesture=null;
+ if(canvas.hasPointerCapture(g.pointer))canvas.releasePointerCapture(g.pointer);
+ canvas.style.cursor='pointer';
+ sync(cancel||g.error?last:g.text);
+ if(g.error&&!cancel)toast('Перемещение отменено. '+g.reason)
+}
+canvas.onpointerup=e=>{if(gesture?.pointer===e.pointerId){move(e);finish(false)}};
+canvas.onpointercancel=canvas.onlostpointercapture=()=>finish(true);
+window.addEventListener('blur',()=>finish(true));
+window.addEventListener('keydown',e=>{if(gesture&&e.key==='Escape')finish(true)});
+$('clean').onclick=()=>{clean=!clean;$('clean').textContent=clean?'Показать выбор':'Без выделения';draw()};
+for(const id of ['format','width','height'])$(id).oninput=draw;
+window.addEventListener('resize',draw);
+sync(example,0,1);
+</script>
+</html>

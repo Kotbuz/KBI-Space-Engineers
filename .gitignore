@@ -1,0 +1,26 @@
+# Локальные правила, рабочие задания и переписка
+AGENTS.md
+/CHAT_MIGRATION.md
+/Ideas/
+/Local/
+*_Task.md
+.codex/
+.agents/
+# Настройки редакторов, сборки и временные файлы
+.vs/
+.vscode/
+.idea/
+bin/
+obj/
+*.user
+*.suo
+*.log
+*.tmp
+*.bak
+*.swp
+*~
+Thumbs.db
+Desktop.ini
+.DS_Store
+.env
+.env.*

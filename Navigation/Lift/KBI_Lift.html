@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>[KBI] Подъёмная тяга • Space Engineers</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#091119;color:#e5eff6;font:15px/1.45 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;--line:#293b49;--muted:#a1b5c5;--mint:#55e2c6;--gold:#ffbf69;color-scheme:dark}
+main{width:min(1360px,96%);margin:auto;padding-bottom:50px}
+header,.row,.top,.setting,summary{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{height:63px;border-bottom:1px solid var(--line);font:bold 13px Consolas,monospace;letter-spacing:1.6px}
+.brand{color:var(--mint)}small,.hint,footer{font-size:13px;color:var(--muted);font-weight:400;letter-spacing:0}
+h1{font-size:clamp(25px,3vw,36px);margin:0;letter-spacing:-1px}h2{font-size:17px;margin:0}p{margin:6px 0 0}.top{margin:21px 0}
+.layout{display:grid;grid-template-columns: minmax(305px,29%) minmax(0,1fr);gap:18px}
+section,details{background:#101d28;border:1px solid var(--line);border-radius:13px;margin-bottom:15px;padding:18px}
+input,select,button{font:inherit;color:inherit;background:#09141e;border:1px solid #354c5d;border-radius:7px;padding:7px 9px;min-width:0}
+button,select,summary{cursor:pointer}button{background:#1b3040;font-size:13px;font-weight:600}button:hover,select:hover,input:hover{border-color:var(--mint)}:focus-visible{outline:2px solid var(--mint)}input{width:93px;text-align:right}input:invalid{border-color:#ff8676}select{width:100%}
+.setting{margin-top:11px;font-size:14px}.setting select{width:48%}.setting small,td small{display:block}
+.num{font:14px Consolas,monospace;color:var(--mint);margin-right:9px}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.split input{display:block;width:100%;margin-top:4px}
+#planet{margin-top:13px}
+.hero{background:linear-gradient(115deg,#14343b,#101f2c 72%);border-color:#29515b;padding:21px}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.metrics b{display:block;font-size:clamp(19px,2.1vw,30px);letter-spacing:-.7px;line-height:1.3}
+.mint,.metrics div:first-child b{color:var(--mint)}.gold{color:var(--gold)}
+.track{margin:18px 0 8px;height:10px;border-radius:4px;background:repeating-linear-gradient(110deg,#304755 0 6px,#263d4a 6px 9px);overflow:hidden}
+#bar{background:var(--mint);height:100%;transition:width .18s}
+#summary{border-top:1px solid #31505a;margin-top:16px;padding-top:12px;display:flex;flex-wrap:wrap;gap:7px 21px;font-size:14px}
+#summary b{color:white}
+table{width:100%;border-collapse:collapse;font-size:14px;margin:14px 0;text-align:right}
+th{color:var(--muted);font-size:12px;font-weight:500;padding:9px 5px}td{padding:13px 5px;border-top:1px solid var(--line)}
+td:first-child,th:first-child{text-align:left}td input{width:71px}td button{color:var(--mint);min-width:55px;font-size:16px;background:#133536;border-color:#27605c}
+tr.chosen{background:#153039}tr:hover{background:#192d3a}
+.engine{display:flex;align-items:center;gap:9px;font-weight:600}.engine svg{width:34px;flex:none}
+#loads{margin-top:13px;border-top:1px solid var(--line);padding-top:7px}#loads .row{font-size:13px;margin-top:6px;color:var(--muted)}#loads b{color:white}
+details{font-size:14px;color:var(--muted)}summary{color:white;font-weight:600}summary:after{content:'＋'}details[open] summary:after{content:'−'}details p{margin:12px 0 0}a{color:var(--mint)}
+@media(max-width:1120px){.layout{grid-template-columns:292px minmax(0,1fr);gap:10px}section{padding:12px}.engine svg{display:none}td{padding:11px 3px}table{font-size:13px}}
+@media(max-width:960px){.layout{display:flex;flex-direction:column}aside{display:grid;grid-template-columns:1fr 1fr;gap:10px}aside section:first-child{grid-row:span 2}aside section{margin:0}aside section:nth-child(2){grid-row:span 2}aside section:last-child{grid-column:span 2}}
+@media(max-width:650px){aside{display:block}aside section{margin-bottom:10px}.top{align-items:flex-start}header{font-size:11px;letter-spacing:1px}.hero{padding:13px}.metrics{grid-template-columns:1fr 1fr}.metrics div:last-child{grid-column:span 2}thead{display:none}tr{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line);padding:8px 0}td{border:0;text-align:center;padding:5px 2px}td:first-child{grid-column:span 2}.engine svg{display:block}td:before{content:attr(data-label);display:block;font-size:11px;color:var(--muted)}td:last-child{grid-column:span 3}td:last-child small{display:inline;margin-left:10px}td input{padding:4px}h2{font-size:16px}}
+</style></head>
+<body><main>
+<header><span class="brand">[KBI] KOTBUZ INDUSTRIES</span><span>SPACE ENGINEERS <small>v1.0.0</small></span></header>
+<div class="top"><div><h1>Подъёмная тяга буровика</h1><p class="hint">Вертикальный взлёт и зависание · Полная загрузка камнем</p></div><button id="reset">Сбросить всё</button></div>
+<div class="layout"><aside>
+<section><h2><span class="num">01</span>Условия полёта</h2>
+<label class="setting">Сетка<select id="grid"><option value="s">Малая</option><option value="l">Большая</option></select></label>
+<select id="planet" aria-label="Планета"></select>
+<div class="split hint"><label>Гравитация, g<input id="gravity" type="number" min="0" max="100" step="any"></label><label>Плотность, %<input id="air" type="number" min="0" max="500" step="any"></label></div>
+<label class="setting">Запас тяги, %<input id="reserve" type="number" value="30" min="0" max="1000" step="any"></label>
+<p class="hint" id="eff"></p></section>
+<section><h2><span class="num">02</span>Масса и хранилища</h2>
+<label class="setting">Прочие блоки, кг<input id="hull" type="number" min="0" max="1000000000" value="5000" step="any"></label>
+<label class="setting">Объём инвентаря ×<input id="multi" type="number" min="1" max="100" step="any" value="1" list="factors"></label>
+<datalist id="factors"><option value="1"><option value="3"><option value="5"><option value="10"></datalist>
+<div id="cargo"></div><div id="loads"></div></section>
+<section><h2><span class="num">03</span>Питание и топливо</h2>
+<label class="setting">Батарея<select id="battery"></select></label>
+<label class="setting">Бак H₂<select id="tank"></select></label>
+<label class="setting">Полная тяга, мин<input type="number" id="minutes" value="10" min="0.01" max="1440" step="any"></label>
+<label class="setting">Прочая нагрузка, МВт<input type="number" id="extra" value="0" min="0" max="100000" step="any"></label>
+<p class="hint">Время задаёт запас водорода и энергии. Добавьте потребление буров и остальных систем, если они работают при взлёте.</p></section>
+</aside><article>
+<section class="hero" aria-live="polite">
+<div class="metrics"><div><small>Нужно с запасом</small><b id="need"></b></div><div><small>Выбранная тяга</small><b id="have"></b></div><div><small>Взлётная масса</small><b id="weight"></b></div></div>
+<div class="track"><div id="bar"></div></div>
+<div class="row"><strong id="status"></strong><small id="pct"></small></div>
+<div id="summary"></div></section>
+<section><div class="row"><h2>Подбор ускорителей</h2><button id="clear">Очистить выбор</button></div>
+<p class="hint">Укажите количество в столбце «Стоит». Каждая строка — отдельный способ добрать тягу. Нажмите <b class="mint">+N</b>, чтобы добавить этот вариант.</p>
+<table><thead><tr><th>Ускоритель</th><th>Стоит</th><th>Добавить</th><th>Батареи</th><th>Баки H₂</th><th>Итоговая масса</th></tr></thead><tbody id="engines"></tbody></table>
+<p class="hint">Батареи, баки и масса указаны для всей сборки после добавления. Значения из разных строк не складываются.</p>
+<p class="hint" id="reason"></p>
+</section>
+<details><summary>Как проверить расчёт в игре</summary>
+<p>Выберите сетку и планету. Пресеты задают ориентиры у поверхности. На высоте и в горах введите местную гравитацию и плотность вручную. В поле «Прочие блоки» внесите массу рамы, кабины, конвейеров и всего, что не учитывается отдельно. Стартовые 5 000 кг — пример.</p>
+<p>Вносите только ускорители, направленные выхлопом вниз. Для проверки на корабле можно использовать KBI_Lift.cs. Скрипт показывает физическую массу, гравитацию и доступную тягу на экране программируемого блока. Полную массу корабля нельзя повторно прибавлять к массе блоков.</p>
+<p>При запасе 30 % требуется тяга 1,3 веса корабля. При вертикальном положении это даёт ускорение вверх 0,3 g местной гравитации. При наклоне доступная вертикальная составляющая уменьшается. Боковые двигатели здесь не подбираются.</p></details>
+<details><summary>Формулы и характеристики блоков</summary>
+<p>Камень занимает 0,37 л/кг. Игра делит массу груза для физики на множитель инвентаря. Поэтому при полном заполнении меняется добыча, а требуемая тяга сохраняется. <a href="https://spaceengineers.wiki.gg/wiki/World_Settings">Настройки мира ↗</a></p>
+<p>Тяга в кН = масса в кг × 9,81 × g × (1 + запас / 100) / 1000. Атмосферные двигатели дают 0 % тяги при плотности ≤ 30 %, 100 % при ≥ 100 %, между ними зависимость линейная. Водородные работают и в вакууме.</p>
+<p>Батареи подбираются и по пиковой мощности, и по энергии на заданное время. Расход H₂ равен мощности топливного преобразователя в МВт / 0,001556. Предполагаются полные баки и полностью заряженные батареи, без дозаправки. Мощность остальных систем задаётся отдельно. При нулевой эффективности атмосферных двигателей их масса сохраняется, расход на тягу равен нулю.</p>
+<p>Для каждого варианта учитываются целые блоки и их собственная масса. Эквивалентные по характеристикам промышленные и декоративные варианты объединены. Данные взяты из файлов игры Space Engineers, без модификаций.</p>
+<div id="spec"></div></details>
+<footer>[KBI] KOTBUZ INDUSTRIES · Автономный калькулятор v1.0.0</footer>
+</article></div></main>
+<script>
+"use strict";
+// Параметры блоков из Content/Data. Масса в кг, объём в л, тяга в кН, мощность в МВт.
+const planets=[['Землеподобная',1,100],['Марс',.9,100],['Чужая планета',1.1,120],['Луна',.25,0],['Европа',.25,100],['Титан',.25,100],['Тритон',1,100],['Пертам',1.2,100],['Свои условия']];
+const data={
+ s:{cargo:[['Малый контейнер',49.2,125],['Средний контейнер',274.8,3375],['Большой контейнер',626.2,15625,1],['Модульный контейнер',463,10000],['Бур',1004.2,3375,4]],
+ engines:[[2948,576,2.4],[699,96,.6],[1060,230,1],[303,32,.2],[1222,480,.6],[334,98.4,.125]],
+ batteries:[['Стандартная',1040.4,4,1],['Малая',146.4,.2,.05],['Прототех',524.4,2.8,2]],
+ tanks:[['Большой',1580.8,500000],['Малый',109.8,15000]]},
+ l:{cargo:[['Малый контейнер',648.4,15625],['Большой контейнер',2593.6,421875,1],['Массовый (Bulk)',5198,820000],['Грузовой терминал',648.4,15625],['Полутерминал',486.4,7500],['Бур',6741,23437.5,4],['Бур «Прототех»',13534,50000]],
+ engines:[[32970,6480,16.8],[4000,648,2.4],[12190,2600,6.7],[1273,200,.8],[6940,7200,7.5],[1420,1080,1.25]],
+ batteries:[['Стандартная',3845,12,3],['Компактная',1963,6,1.5],['Прототех',2821,48,18]],
+ tanks:[['Большой',8161.6,15000000],['Малый',3161.6,1000000]]}
+};
+const $=id=>document.getElementById(id), num=id=>Number($(id).value);
+const fmt=(x,d=1)=>x.toLocaleString('ru-RU',{maximumFractionDigits:d});
+const mass=x=>fmt(x/1000,3)+' т', force=x=>x>=10000?fmt(x/1000,3)+' МН':fmt(x,2)+' кН';
+const names=['Атмосферный','Пропеллерный','Водородный'];
+const title=i=>names[i>>1]+' '+(i%2?'малый':'большой');
+const options=a=>a.map(([name],i)=>'<option value="'+i+'">'+name+'</option>').join('');
+const countInput=(id,v,name)=>`<input type="number" min="0" max="1000000" step="1" id="${id}" value="${v}" aria-label="${name}">`;
+function icon(i){
+ const path=['<path d="M10 5h16v6l4 4v13H6V15l4-4zM7 17h22M7 22h22M10 10h16M12 28v5m6-5v5m6-5v5"/>','<circle cx="18" cy="18" r="15"/><circle cx="18" cy="18" r="3"/><path d="M18 15Q9 2 22 7l-4 8M21 18Q34 9 29 22l-8-4M18 21Q27 34 14 29l4-8M15 18Q2 27 7 14z"/>','<path d="M10 4h16v10H10zM13 14l-7 13h24l-7-13M9 22h18M10 9h16M13 30l1 3m4-3v5m5-5-1 3"/>'];
+ return `<svg viewBox="0 0 36 36" fill="none" stroke="${['#55e2c6','#84bbff','#ffbf69'][i>>1]}" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">${path[i>>1]}</svg>`;
+}
+function setup(){
+ const d=data[$('grid').value];
+ $('cargo').innerHTML=d.cargo.map(([n,m,v,c],i)=>`<label class="setting"><span>${n}<small>${fmt(v)} л · ${fmt(m)} кг</small></span>${countInput('c'+i,c||0,n)}</label>`).join('');
+ $('battery').innerHTML=options(d.batteries); $('tank').innerHTML=options(d.tanks);
+ $('engines').innerHTML=d.engines.map((e,i)=>`<tr id="row${i}"><td><div class="engine">${icon(i)}<div>${names[i>>1]}<small>${i%2?'Малый':'Большой'}${i===2||i===3?' · круглый':''}</small></div></div></td><td data-label="Стоит">${countInput('e'+i,0,title(i))}</td><td data-label="Добавить" id="add${i}"></td><td data-label="Батареи" id="b${i}"></td><td data-label="Баки H₂" id="t${i}"></td><td data-label="Итоговая масса" id="m${i}"></td></tr>`).join('');
+ $('spec').innerHTML=d.engines.map(([m,f,p],i)=>`<p>${title(i)} · ${fmt(m)} кг · ${force(f)} · ${i<4?fmt(p,3)+' МВт':fmt(p/.001556)+' л/с'}</p>`).join('')+d.batteries.map(([n,m,p,e])=>`<p>Батарея «${n}» · ${fmt(m)} кг · ${fmt(p)} МВт · ${fmt(e,2)} МВт·ч</p>`).join('')+d.tanks.map(([n,m,v])=>`<p>${n} бак · ${fmt(m)} кг · ${fmt(v)} л</p>`).join('');
+}
+function calculate(d,cargo,counts,hull,g,air,reserve,time,extra,bat,tank){
+ const efficiency=Math.max(0,Math.min(1,(air-30)/70));
+ const gravity=g*.00981,target=gravity*(1+reserve/100);
+ let dry=0,volume=0;
+ d.cargo.forEach(([,m,v],i)=>{dry+=m*cargo[i];volume+=v*cargo[i]});
+ const stone=volume/.37;
+ const perMW=Math.max(1/bat[2],time/60/bat[3]),perFlow=time*60/tank[2];
+ const engines=d.engines.map(([m,f,p],i)=>({m,f:i<4?f*efficiency:f,p:i<4&&efficiency>0?p:0,h:i>=4?p/.001556:0}));
+ let base=hull+dry+stone,power=extra,flow=0,thrust=0;
+ engines.forEach(({m,f,p,h},i)=>{base+=counts[i]*m;power+=counts[i]*p;flow+=counts[i]*h;thrust+=counts[i]*f});
+ function build(e,n){
+  const mw=power+n*e.p,h2=flow+n*e.h;
+  const b=Math.ceil(mw*perMW-1e-10),t=Math.ceil(h2*perFlow-1e-10);
+  const kg=base+n*e.m+b*bat[1]+t*tank[1],f=thrust+n*e.f;
+  return {kg,f,b,t,mw,h2,n,need:kg*target,hover:kg*gravity};
+ }
+ const current=build(engines[0],0);
+ function solve(e,i){
+  if(current.f>=current.need-1e-9)return current;
+  if(!e.f)return {error:'Нет воздуха'};
+  // Нижняя граница с дробным числом дополнительных батарей или баков.
+  const unit=e.p?bat[1]:tank[1],rate=e.p?e.p*perMW:e.h*perFlow;
+  const spare=e.p?current.b-power*perMW:current.t-flow*perFlow;
+  const gain=e.f-target*e.m,net=gain-target*unit*rate;
+  const deficit=current.need-current.f;
+  if(gain<=0)return {error:'Мало тяги'};
+  let n=Math.max(1,Math.ceil((deficit-1e-9)/gain));
+  if(net>0)n=Math.max(n,Math.ceil((deficit-target*unit*spare-1e-9)/net));
+  // При каждом шаге установленное питание уже необходимо для любого большего варианта.
+  for(let k=0;k<20000;k++){
+   if(n+counts[i]>1000000)return {error:'Свыше лимита'};
+   const result=build(e,n);
+   if(result.f>=result.need-1e-9)return result;
+   if(net<=0&&deficit-target*unit*spare>n*net+1e-9)return {error:'Мало тяги'};
+   n+=Math.max(1,Math.ceil((result.need-result.f-1e-9)/gain));
+  }
+  return {error:'Лимит поиска'};
+ }
+ return {dry,volume,stone,current,plans:engines.map(solve),efficiency};
+}
+function render(){
+ const d=data[$('grid').value],x=num('multi');
+ const invalid=[...document.querySelectorAll('input')].some(el=>el.validity.badInput||!el.validity.valid||(!el.value&&!/^[ce]\d+$/.test(el.id)));
+ $('engines').closest('table').hidden=invalid;
+ $('reason').textContent='';
+ if(invalid){
+  for(const id of ['need','have','weight','pct','summary','loads','eff'])$(id).textContent='—';
+  $('bar').style.width='0%';$('status').textContent='Проверьте значения полей и диапазоны';return;
+ }
+ const counts=d.engines.map((_,i)=>num('e'+i));
+ const {dry,volume,stone,current:r,plans,efficiency}=calculate(d,d.cargo.map((_,i)=>num('c'+i)),counts,num('hull'),num('gravity'),num('air'),num('reserve'),num('minutes'),num('extra'),d.batteries[num('battery')],d.tanks[num('tank')]);
+ $('eff').textContent='Эффективность атмосферных двигателей · '+fmt(efficiency*100)+' %';
+ $('loads').innerHTML=[['Объём при ×'+fmt(x,3),fmt(volume*x)+' л'],['Пустые хранилища и буры',mass(dry)],['Камень в инвентаре',mass(stone*x)],['Камень для физики',mass(stone)]].map(([n,v])=>`<div class="row"><span>${n}</span><b>${v}</b></div>`).join('');
+ $('need').textContent=force(r.need);$('have').textContent=force(r.f);$('weight').textContent=mass(r.kg);
+ const pct=r.need?r.f/r.need*100:0,ok=r.need<=r.f+1e-9;
+ $('bar').style.width=Math.min(100,pct)+'%';
+ $('pct').textContent=r.need?fmt(pct)+' % цели':'';
+ $('status').className=ok?'mint':'gold';
+ $('status').textContent=!r.kg?'Добавьте массу корабля':!r.need?'В невесомости зависание не требует тяги':ok?'Запас обеспечен · избыток '+force(r.f-r.need):(r.f>=r.hover?'Зависание возможно · до цели ':'Не хватает до цели ')+force(r.need-r.f);
+ $('summary').innerHTML=[['Зависание',force(r.hover)],['Батареи',r.b+' шт. · '+fmt(r.mw,3)+' МВт'],['Баки H₂',r.t+' шт. · '+fmt(r.h2)+' л/с'],['Ускорение вверх',r.kg?fmt((r.f-r.hover)*1000/r.kg,2)+' м/с²':'—']].map(([n,v])=>`<span>${n} <b>${v}</b></span>`).join('');
+ plans.forEach((a,i)=>{
+  $('row'+i).classList.toggle('chosen',counts[i]>0);
+  $('add'+i).innerHTML=a.error?`<small>${a.error}</small>`:a.n?`<button data-index="${i}" data-count="${a.n}" aria-label="Добавить ${a.n} · ${title(i)}">+${fmt(a.n)}</button>`:'0';
+  $('b'+i).textContent=a.error?'—':fmt(a.b);
+  $('t'+i).textContent=a.error?'—':fmt(a.t);
+  $('m'+i).innerHTML=a.error?'—':mass(a.kg)+`<small>Тяга ${force(a.f)}</small>`;
+ });
+ if(plans.some(a=>a.error==='Мало тяги'))$('reason').textContent='«Мало тяги» означает, что эти двигатели вместе с необходимыми батареями или баками слишком тяжелы для заданной цели. Попробуйте сократить время или запас.';
+}
+function preset(){
+ const [,g,a]=planets[num('planet')];
+ if(g!==undefined){$('gravity').value=g;$('air').value=a}
+}
+$('planet').innerHTML=options(planets);
+document.addEventListener('input',({target:t})=>{
+ if(t.id==='grid')setup();
+ if(t.id==='planet')preset();
+ if(t.id==='air'||t.id==='gravity')$('planet').value=planets.length-1;
+ render();
+});
+$('engines').onclick=({target:t})=>{
+ if(!t.dataset.count)return;
+ const id='e'+t.dataset.index;$(id).value=num(id)+Number(t.dataset.count);render();
+};
+$('clear').onclick=()=>{document.querySelectorAll('#engines input').forEach(el=>el.value=0);render()};
+function reset(){
+ $('grid').value='s';$('planet').value=0;
+ document.querySelectorAll('input').forEach(el=>el.value=el.defaultValue);
+ setup();preset();render();
+}
+$('reset').onclick=reset;reset();
+</script></body></html>

@@ -1,0 +1,815 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KBI · Редактор универсальной панели</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--line:#2c3949;--mint:#61e5c4;--muted:#a1b1c6;--panel:#151e2a}
+body{margin:0;background:#0c121b;color:#edf4ff;font:14px "Segoe UI",sans-serif}
+header,.row,.between,nav{display:flex;align-items:center;gap:10px}
+header{height:74px;padding:0 2.4vw;background:#111a26;border-bottom:1px solid var(--line)}
+.logo{font:900 italic 23px Arial;letter-spacing:-1px;display:flex;align-items:center;gap:6px}
+.logo:before{content:"";width:27px;height:21px;background:repeating-linear-gradient(90deg,var(--mint) 0 7px,transparent 7px 10px);transform:skew(-22deg)}
+h1{font-size:17px;font-weight:600;border-left:1px solid #384657;padding-left:20px;margin-left:10px}
+small,.hint,label{font-size:12px;color:var(--muted)}
+button,input,select,textarea{font:inherit;color:inherit;background:#0e1621;border:1px solid #344355;border-radius:7px;min-width:0;padding:9px 10px}
+button,select,input[type=color],input[type=range]{cursor:pointer}
+button{background:#202d3d;font-weight:600}
+button:hover{border-color:var(--mint)}
+:focus-visible{outline:2px solid #61e5c4;outline-offset:1px}
+button:disabled{opacity:.45;cursor:default}
+.primary{margin-left:auto;background:var(--mint);color:#082728;padding:11px 18px}
+.primary:hover{background:#98ffde}
+main{max-width:1750px;margin:auto;padding:20px 2.4vw;display:grid;grid-template-columns:278px minmax(390px,1fr) minmax(325px,26%);gap:16px;align-items:start}
+section{background:var(--panel);border:1px solid var(--line);border-radius:13px;overflow:hidden}
+article{padding:16px}
+article+article{border-top:1px solid var(--line)}
+h2{font-size:16px;margin:0;font-weight:600}
+.between{justify-content:space-between}
+input,select,textarea{width:100%;font-size:14px}
+label{display:block;margin-top:12px;flex:1;min-width:0}
+label>input,label>select{margin-top:5px}
+.cols{display:grid;grid-template-columns:repeat(2,1fr);gap:0 12px}
+.tiny{font-size:12px;padding:6px 9px}
+.mint,output{color:var(--mint)}
+.danger{color:#ff979b}
+.hint{line-height:1.55;margin:9px 0 0}
+nav{padding:13px 15px;flex-wrap:wrap}
+nav select{width:auto;flex:1}
+nav input{width:78px}
+#stage{position:relative;display:grid;place-items:center;min-height:395px;padding:26px 20px;background:radial-gradient(#253344 1px,transparent 1px) 0 0/18px 18px,#0b111a;border-block:1px solid var(--line)}
+canvas{touch-action:none;display:block;cursor:pointer;box-shadow:0 0 0 5px #303f50,0 0 0 7px #080f19,0 15px 26px #0007;border-radius:2px;max-width:100%}
+footer{padding:12px 16px;color:var(--muted);font:12px Consolas,monospace}
+#inspector .row button{flex:1}
+#list{max-width:92px}
+#raw{font:13px/1.58 Consolas,monospace;color:#c5ddfa;margin-top:14px;padding:12px;resize:vertical;min-height:130px;height:247px;overflow-wrap:anywhere;white-space:pre-wrap}
+#test{width:100%;margin-top:12px}
+#meters label{margin:9px 0 0;display:grid;grid-template-columns:1fr 80px;gap:4px 10px;align-items:center}
+#meters input[type=number]{grid-row:span 2;font:13px Consolas,monospace;padding:6px}
+input[type=range]{margin:0;padding:0;height:14px;accent-color:var(--mint)}
+#msg{white-space:pre-wrap;font-size:13px;line-height:1.45;margin-top:8px}
+#color{height:36px;padding:3px}
+#custom[hidden]{display:none}
+#custom{padding:0 16px 13px}
+#custom input{max-width:105px}
+#notice{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--mint);color:#102a31;border-radius:8px;padding:12px 18px;font-weight:600}
+#notice:empty{display:none}
+@media(max-width:1110px){main{grid-template-columns:270px 1fr}#right{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr}#right article{border:0}}
+@media(max-width:720px){main,#right{display:flex;flex-direction:column}section{width:100%}#middle{order:-1}header h1,header small{display:none}header{height:60px}#stage{min-height:200px}nav{gap:6px}.primary{padding:9px}}
+canvas{cursor:default;touch-action:auto}
+#pages{display:grid;gap:6px;margin:12px 0}
+#pages button{text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.active{color:var(--mint);border-color:var(--mint);background:#163836}
+#columns>div{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+#columns input{width:72px}
+#columns .row{margin-top:7px;gap:6px}
+#columns select{flex:1}
+#controls{flex-wrap:wrap;justify-content:center;padding:12px}
+#controls .row{gap:6px}
+#controls span{font-size:12px}
+#raw{height:280px}
+#samples{max-height:350px;overflow:auto;padding-right:4px}
+#samples label{display:grid;grid-template-columns:1fr 105px;align-items:center;margin-top:5px}
+#samples input{padding:6px;margin:0}
+#samples input[type=range]{grid-column:1/-1;margin:7px 0}
+input[type=checkbox]{width:auto;accent-color:var(--mint)}
+#inspector .row{margin-top:8px;gap:5px}
+#inspector .row select{flex:1}
+#inspector .row button{flex:0 0 auto}
+#notice{z-index:5}
+#msg{color:#ff979b}
+#stage{min-height:260px}
+@media(min-width:1111px){#middle{position:sticky;top:10px}}
+canvas{touch-action:none;cursor:crosshair}
+#raw{height:250px} #goals .row{margin-top:7px;gap:4px} #goals input:nth-child(2){flex:0 0 98px;padding:8px 4px;font-size:13px}
+#goals input:first-child{padding:8px 5px;font-size:12px}
+#goals input[type=number]::-webkit-inner-spin-button{appearance:none}
+#stage{min-height:180px;padding:22px 14px}
+#areas{display:flex;gap:5px;flex-wrap:wrap;margin:12px 0}
+#sequence .row{gap:4px;margin:6px 0}
+#sequence select{flex:1}
+#flags{display:grid;grid-template-columns:1fr 1fr}
+input[type=color]{height:34px;padding:2px}
+#status{font-size:12px;color:var(--mint)}
+#raw:read-only{opacity:.85}
+#pages{display:flex;flex-wrap:wrap;max-height:146px;overflow:auto}
+nav button{white-space:nowrap}
+#controls{margin:0;gap:5px}
+#controls select{max-width:150px}
+#controls button{padding:7px}
+[hidden]{display:none!important}
+@media(min-width:1350px){main{grid-template-columns:290px minmax(0,1fr) 342px}}
+</style>
+<header><div class="logo">KBI</div><h1>Универсальная панель</h1><small>v1.3.2</small><button class="primary" id="copy">Копировать Custom Data</button></header>
+<main><section>
+<article>
+<div class="between"><h2>Области</h2><button class="tiny mint" id="addArea">＋ Область</button></div>
+<div id="areas"></div>
+<div class="between"><b id="areaName"></b><button class="tiny danger" id="deleteArea">Удалить</button></div>
+<div class="cols" id="geometry"></div>
+<p class="hint">Порядок страниц в этой области</p>
+<div id="sequence"></div>
+<button id="append" class="tiny">＋ Выбранная страница</button>
+</article>
+<article>
+<div class="between"><h2>Страницы</h2><button class="tiny mint" id="addPage">＋ Страница</button></div>
+<div id="pages"></div>
+<div class="between"><small id="editing"></small><button class="tiny danger" id="deletePage">Удалить</button></div>
+<label>Показатель<select id="kind"></select></label>
+<label>Вид<select id="style"></select></label>
+<label id="columnBox">Столбцов в списке<select id="columns"><option>1</option><option>2</option><option>3</option><option>4</option></select>
+<span class="hint">Записи делятся поровну. Читайте сверху вниз, затем слева направо.</span></label>
+<label>Подпись<input id="title"></label>
+<label id="groupBox">Группа блоков<input id="group" placeholder="Вся база"></label>
+<div id="series" hidden><label>Первая линия<select id="first"></select></label><label>Вторая линия<select id="second"></select></label></div>
+<div id="filters">
+<label><span id="incTitle">Включить</span><input id="include"></label>
+<label id="excludeBox">Исключить<input id="exclude"></label>
+<div class="row" style="margin-top:6px"><select id="options" aria-label="Фильтр"></select><button id="plus">＋</button><button id="minus">−</button></div>
+<p class="hint">Через запятую. Для запаса укажите один полный код предмета.</p>
+</div>
+<div class="cols" id="appearance"></div>
+<p class="hint">Если красный порог выше жёлтого, опасно превышение. Если ниже, опасен недостаток. Равные пороги отключают предупреждение.</p>
+<div class="cols"><label>Цвет шкалы<input type="color" id="tint"></label><label>Фон ячейки<input type="color" id="back"></label></div>
+<p class="hint" id="balanceHint" hidden>Ноль по центру. Избыток растёт вверх зелёным, дефицит — вниз красным. Предел каждой половины равен максимальной мощности работающих источников базы.</p>
+<button class="tiny" id="autoColor">Вернуть автоцвет</button>
+<label>Масштаб текста<input type="number" id="scale" min=".25" max="3" step="any"></label>
+<p id="density" class="hint mint" aria-live="polite"></p>
+<div id="flags"></div>
+</article></section>
+<section id="middle">
+<nav><select id="format" aria-label="Формат экрана"><option value="512,512">Квадратный LCD</option><option value="1024,512">Широкий LCD</option><option value="512,1024">Вертикальный LCD</option><option value="512,256">Кокпит 2∶1</option><option value="">Свой размер</option></select>
+<button class="tiny" id="mode">Сетка</button><button class="tiny" id="play">▶ Авто</button></nav>
+<div class="row" id="custom" hidden>Ширина <input type="number" id="width" value="640" min="32" max="4096"> × Высота <input type="number" id="height" value="480" min="32" max="4096"></div>
+<div id="stage"><canvas id="lcd" aria-label="Предпросмотр игровой панели"></canvas></div>
+
+<div id="controls" class="row"><select id="focus" aria-label="Активная область"></select><button id="prev">◀</button><span id="status"></span><button id="next">▶</button><button id="pause">Пауза</button><button id="home">В начало</button></div>
+<article>
+<div class="between"><h2>Настройки экрана</h2><small id="dims"></small></div>
+<div class="cols" id="settings"><label>ID для команд<input id="id"></label></div>
+<label><input type="checkbox" id="touch"> Включить TouchScreenAPI в игре</label>
+<p class="hint" id="help"></p><p class="hint" id="command"></p>
+</article>
+<article>
+<div class="between"><h2>Шаблоны</h2><button id="save" class="tiny">Сохранить в браузере</button></div>
+<div class="row" style="margin-top:10px"><select id="preset" aria-label="Шаблон"><option>Обзор базы</option><option>Энергетика</option><option>Снабжение</option><option>График мощности</option><option>Моя раскладка</option></select><button class="tiny" id="load">Загрузить</button></div>
+<p class="hint">Добавьте [KBI] в имя LCD или кокпита, перенесите один раздел на каждую поверхность и запустите REFRESH. Для LCD оставьте номер 0. Размер и шрифт предпросмотра приблизительные. Графики, прогноз и значения групп в браузере демонстрационные.</p>
+</article></section>
+<section id="right">
+<article>
+<div class="between"><h2>Целевые запасы</h2><button class="tiny mint" id="addGoal">＋ Цель</button></div>
+<div id="goals"></div><datalist id="codes"></datalist>
+<p class="hint">Код предмета и количество в штуках или кг. Цели относятся к этому экрану. Панель только показывает дефицит.</p>
+</article>
+<article>
+<div class="between"><h2>Custom Data</h2><button id="apply" class="tiny mint">Применить текст</button></div>
+<textarea id="raw" spellcheck="false" aria-label="Custom Data"></textarea>
+<button class="tiny" id="cancel" hidden>Отменить текст</button><div id="msg" role="alert"></div>
+<p class="hint">Для импорта вставьте раздел и нажмите «Применить текст». Изменения в форме обновляют текст автоматически.</p>
+</article>
+<article>
+<div class="between"><h2>Данные для проверки</h2><button class="tiny" id="restore">Сбросить</button></div>
+<div class="row" style="margin-top:10px"><button class="tiny mint" id="sim">Пауза симуляции</button><button class="tiny" id="spike">Пик нагрузки</button></div>
+<p class="hint">Красный фон отмечает периоды, когда потребление выше выработки. Ползунки задают базовые значения. «Пик нагрузки» поднимет нагрузку на 12 секунд симуляции.</p>
+<label>Категория<select id="category"></select></label>
+<p class="hint">Меняйте количество или заполнение в литрах. Нулевой запас предмета скрывает его. Эти данные остаются в предпросмотре.</p>
+<div id="samples"></div>
+</article></section></main>
+<div id="notice" role="status"></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const canvas=$('lcd'),ctx=canvas.getContext('2d');
+const cyan='#3acff2',ink='#deeffa',track='#293f4f';
+let timer,W,H;
+function toast(text){$('notice').textContent=text;clearTimeout(timer);timer=setTimeout(()=>$('notice').textContent='',2900)}
+function check(ok,msg){if(!ok)throw Error(msg)}
+function box(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x,y,w,h)}
+function label(s,x,y,w,h,scale,c,right=false){
+ ctx.font='100px Arial';const px=Math.min(w*100/Math.max(1,ctx.measureText(s).width),h*Math.min(1,.72*scale)*.85);
+ ctx.font=px+'px Arial';ctx.fillStyle=c;ctx.textBaseline='middle';ctx.textAlign=right?'right':'left';ctx.fillText(s,x,y)
+}
+const types={Battery:'Заряд АКБ',Generation:'Выработка',Load:'Потребление',Balance:'Баланс',Charge:'Зарядка АКБ',Discharge:'Отдача АКБ',Active:'Источники',Cargo:'Контейнеры',Hydrogen:'Водород',Oxygen:'Кислород',Stock:'Запас',Summary:'Хранилища',Items:'Запасы',Goals:'Цели',Missing:'Дефицит',Alerts:'Предупреждения',Power:'Мощность сети'};
+const styles={Arc:'Дуга по уровню',ArcSegments:'Дуга • цветные сегменты',ArcSolid:'Одноцветная дуга',ArcSteps:'Дуга • деления',Ring:'Кольцо',Bar:'Полоса',Vertical:'Столбик',Compact:'Число',Graph:'График',List:'Список'};
+const keys=Object.keys(types),example="[KBI.Dashboard.0]\nID=Main\nGrid=12,8\nTouch=true\nWindow=60\nT1=Component/SteelPlate|10000\nT2=Component/Motor|1000\nT3=Component/Computer|500\nP1=Battery|Arc\nP2=Hydrogen|ArcSegments\nP3=Oxygen|ArcSolid\nP4=Cargo|ArcSteps\nP5=Power|Graph\nP6=Load|Ring\nP7=Goals|List\nP8=Items|List|Руда и лёд|Ore\nP9=Alerts|List|Контроль базы\nA1=1,1,3,3|0|1|4\nA2=4,1,3,3|0|2|4\nA3=7,1,3,3|0|3|4\nA4=10,1,3,3|0|4|4\nA5=1,4,6,4|15|5,6|4\nA6=7,4,6,4|10|7,8|4\nA7=1,8,12,1|6|9|1";
+const templates=[example,'[KBI.Dashboard.0]\nID=Power\nGrid=3,2\nP1=Battery|Ring\nP2=Load|ArcSegments\nP3=Active|Compact\nP4=Power|Graph\nP5=Balance|Vertical\nA1=1,1,1,1|0|1|1\nA2=2,1,1,1|0|2|1\nA3=3,1,1,1|0|3|1\nA4=1,2,2,1|0|4|1\nA5=3,2,1,1|0|5|1','[KBI.Dashboard.0]\nID=Stock\nGrid=2,1\nT1=Component/Motor|1500\nP1=Summary|List\nP2=Items|List|Компоненты|Component\nP3=Missing|List\nA1=1,1,1,1|0|1|3\nA2=2,1,1,1|10|2,3|8'];
+const groups={Cargo:'Контейнеры',Hydrogen:'Водород',Oxygen:'Кислород',Ore:'Руда и лёд',Ingot:'Слитки',Component:'Компоненты',Other:'Прочие запасы'};
+templates.push('[KBI.Dashboard.0]\nID=Grid\nGrid=1,1\nWindow=120\nP1=Power|Graph|Выработка и потребление\nA1=1,1,1,1|0|1|1');
+const defaults={};
+for(const [k,max,values] of [['Cargo',421875,[342000,275000,161500]],['Hydrogen',15000000,[14100000,11500000]],['Oxygen',100000,[27000,45000]]]){
+ defaults[k]=values.map((used,i)=>{const name='[KBI] '+k+' '+'ABC'[i];return {code:name,name,used,max}});
+}
+function resources(k,lines){
+ defaults[k]=lines.split(';').map(line=>{
+ const [sub,name,qty]=line.split(':');
+ const code=k==='Other'?sub:k+'/'+sub;
+ return {code,name,used:+qty,unit:['Ore','Ingot'].includes(k)?' кг':' шт.'}
+ });
+}
+resources('Ore','Cobalt:Кобальт / руда:6830;Gold:Золото / руда:245;Ice:Лёд:182400;Iron:Железо / руда:74500;Nickel:Никель / руда:3410;Silicon:Кремний / руда:4180;Stone:Камень:35400;Uranium:Уран / руда:147.5');
+resources('Ingot','Cobalt:Кобальт / слиток:300;Gold:Золото / слиток:82;Iron:Железо / слиток:28000;Magnesium:Магний / слиток:35;Nickel:Никель / слиток:638;Platinum:Платина / слиток:6;Stone:Гравий:3490;Uranium:Уран / слиток:42.25');
+resources('Component','Computer:Компьютеры:352;Construction:Стройкомпоненты:1470;Display:Дисплеи:96;InteriorPlate:Внутренние пластины:1700;LargeTube:Большие трубы:186;Motor:Моторы:720;SmallTube:Малые трубы:1200;SteelPlate:Стальные пластины:8400');
+resources('Other','GasContainerObject/HydrogenBottle:Баллон H2:12;OxygenContainerObject/OxygenBottle:Баллон O2:8');
+let data=structuredClone(defaults),model,selected=0,playing=false,dirty=false;
+const split=s=>s.split(',').map(t=>t.trim()).filter(Boolean);
+const lower=s=>s.toLowerCase();
+function source(k){
+ if(k==='Summary')return ['Cargo','Hydrogen','Oxygen'].map(code=>{
+ const rows=data[code],sum=key=>rows.reduce((n,r)=>n+r[key],0);
+ return {code,name:types[code]+' ('+rows.length+')',max:sum('max'),used:sum('used')};
+ });
+ if(k!=='Items')return data[k];
+ return ['Ore','Ingot','Component','Other'].flatMap(key=>data[key]).sort((a,b)=>a.code<b.code?-1:1);
+}
+function el(tag,parent,text='',cls=''){
+ const e=document.createElement(tag);e.className=cls;e.textContent=text;parent.append(e);return e;
+}
+function button(parent,text,fn,tip){
+ const b=el('button',parent,text,'tiny');b.onclick=fn;b.title=tip||text;return b;
+}
+function options(e,entries){
+ e.replaceChildren();for(const [v,t] of entries)e.add(new Option(t,v));
+}
+function samples(){
+ const group=$('category').value;
+ $('samples').replaceChildren();
+ for(const r of data[group]){
+  if(group==='Power'&&r.name==='Баланс')continue;
+  const l=el('label',$('samples'),r.name+(r.unit||' · л'));
+  const n=el('input',l);n.type='number';n.min=0;n.max=r.max||1e12;n.step='any';n.value=r.used;
+  let slider;
+  if(r.max){
+   slider=el('input',l);slider.type='range';slider.min=n.min;slider.step=group==='Power'?'0.1':'any';slider.max=r.max;slider.value=r.used;
+   slider.oninput=()=>{n.value=r.used=+slider.value;draw()};
+  }
+  n.oninput=()=>{if(n.value&&n.checkValidity()){r.used=+n.value;if(slider)slider.value=r.used;draw()}};
+  n.onchange=()=>n.value=r.used;
+ }
+}
+
+let active=0,edit=true,drag=null,rects=[],sheets=[],layout;
+const title=p=>p.title||types[p.kind],fmt=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:2});
+const high=k=>['Cargo','Load'].includes(k);
+const colors=['#47e1a4','#ffb945','#ff645c'];
+const power=keys.slice(0,7);
+defaults.Power=power.map((k,i)=>({name:types[k],used:[78,18.4,12.7,5.7,4.1,0,9][i],max:[100,24,24,24,12,12,10][i],unit:i===0?' МВт·ч':i===6?' шт.':' МВт'}));
+groups.Power='Энергетика';data=structuredClone(defaults);
+function num(s,min,max,key,frac=false){
+ check(s!==''&&Number.isFinite(+s)&&+s>=min&&+s<=max&&(frac?/^(?:\d+\.?\d*|\.\d+)$/:/^-?\d+$/).test(s),key+' от '+min+' до '+max);return +s;
+}
+function page(line){
+ const [kind,style,title='',include='',exclude='',group='',limits='',tint='',dims='',scale='1',flags='',back='',cols='',extra]=line.split('|').map(s=>s.trim());
+ const columns=num(cols||'1',1,4,'Столбцы списка');
+ check(keys.includes(kind)&&Object.hasOwn(styles,style)&&extra===undefined,'Проверьте показатель и вид');
+ check(kind!=='Power'||style==='Graph','Для двух линий выберите Graph');
+ if(kind==='Power')seriesOf(include);
+ check(kind==='Power'||keys.indexOf(kind)<11||style==='List','Для этого показателя нужен List');
+ check(kind!=='Stock'||/^[^,\/]+\/[^,\/]+$/.test(include),'Для Stock нужен один код, например Component/Motor');
+ check([tint,back].every(s=>!s||/^[\da-f]{6}$/i.test(s)),'Цвет в формате RRGGBB');
+ const [warn,crit,z]=(limits||(high(kind)?'80,95':kind==='Balance'?'0,-20':'40,15')).split(',');
+ const [thick,parts,q]=(dims||'22,6').split(',');
+ check(z===undefined&&q===undefined,'Ожидается пара чисел');
+ return {kind,style,title,include,exclude,group,warn:num(warn,-100,100,'Порог'),crit:num(crit,-100,100,'Порог'),tint,thick:num(thick,5,45,'Толщина'),parts:num(parts,2,24,'Сегменты'),scale:num(scale||'1',.25,3,'Масштаб',true),flags,back,columns};
+}
+function valid(m){
+ m.areas.forEach((a,i)=>{
+  check(a.x+a.w<=m.cols+1&&a.y+a.h<=m.rows+1,'A'+(i+1)+' выходит за границы');
+  for(const b of m.areas.slice(0,i))check(a.x>=b.x+b.w||a.y>=b.y+b.h||b.x>=a.x+a.w||b.y>=a.y+a.h,'Области пересекаются');
+ });
+}
+function parse(text){
+ const kv=new Map();let surface;
+ for(const raw of text.split(/\r?\n/)){
+  const s=raw.trim();if(!s||s.startsWith(';'))continue;
+  const h=s.match(/^\[KBI\.Dashboard\.(0|[1-9]\d*)\]$/);
+  if(h){check(surface===undefined,'Импортируйте один раздел');surface=num(h[1],0,999,'Номер');continue}
+  const i=s.indexOf('='),key=lower(s.slice(0,i).trim());
+  check(surface!==undefined&&i>0&&!kv.has(key),'Проверьте строку '+s);
+  kv.set(key,s.slice(i+1).trim());
+ }
+ check(surface!==undefined,'Нужен раздел [KBI.Dashboard.0]');
+ function get(k,d=''){const v=kv.get(k);kv.delete(k);return v||d}
+ const [cols,rows,extra]=get('grid').split(','),touch=lower(get('touch','false'));
+ check(extra===undefined&&['true','false'].includes(touch),'Проверьте Grid и Touch');
+ const m={surface,cols:num(cols,1,24,'Ширина'),rows:num(rows,1,24,'Высота'),id:get('id'),touch:touch==='true',window:num(get('window','60'),10,300,'Окно'),pages:[],goals:[],areas:[]};
+ check(!m.id.includes(':'),'Уберите двоеточие из ID');
+ for(let i=1;i<=64&&kv.has('t'+i);i++){
+  const [code,max,e]=get('t'+i).split('|');
+  check(e===undefined&&/^[^,\/|]+\/[^,\/|]+$/.test(code)&&!m.goals.some(r=>lower(r.code)===lower(code)),'Проверьте код или повтор цели T'+i);
+  m.goals.push({code,max:num(max,1,2000000000,'Цель')});
+ }
+ for(let i=1;i<=32&&kv.has('p'+i);i++)m.pages.push(page(get('p'+i)));
+ for(let i=1;i<=16&&kv.has('a'+i);i++){
+  const [coords,sec,order,lines,e]=get('a'+i).split('|');
+  check(order&&e===undefined&&coords.split(',').length===4,'Проверьте A'+i);
+  const [x,y,w,h]=coords.split(',').map(s=>num(s.trim(),1,24,'Ячейка'));
+  m.areas.push({x,y,w,h,sec:num(sec,0,86400,'Интервал'),lines:num(lines,1,16,'Строки'),pages:order.split(',').map(s=>num(s.trim(),1,m.pages.length,'Страница')-1),pos:0,start:Date.now(),paused:false});
+ }
+ check(m.areas.length&&m.pages.length,'Нужны A1 и P1');
+ check(!kv.size,'Лишний ключ или пропуск в нумерации около '+kv.keys().next().value);
+ valid(m);return m;
+}
+function encode(m){
+ const out=['[KBI.Dashboard.'+m.surface+']','ID='+m.id,'Grid='+[m.cols,m.rows],'Touch='+m.touch,'Window='+m.window];
+ m.goals.forEach((g,i)=>out.push('T'+(i+1)+'='+g.code+'|'+g.max));
+ m.pages.forEach((p,i)=>out.push('P'+(i+1)+'='+[p.kind,p.style,p.title,p.include,p.exclude,p.group,[p.warn,p.crit],p.tint,[p.thick,p.parts],p.scale,p.flags,p.back,p.columns>1?p.columns:''].join('|').replace(/\|+$/,'')));
+ m.areas.forEach((a,i)=>out.push('A'+(i+1)+'='+[[a.x,a.y,a.w,a.h],a.sec,a.pages.map(j=>j+1),a.lines].join('|')));
+ return out.join('\n');
+}
+function level(p,v){
+ return p.warn===p.crit?0:p.warn<p.crit?v>=p.crit?2:v>=p.warn?1:0:v<=p.crit?2:v<=p.warn?1:0;
+}
+// История симулятора отделена от настроек. Общие линии используют одни замеры.
+const watts=power.slice(1,6),historyByKey=new Map();
+let simTime=0,simulating=true,surgeUntil=-1;
+function seriesOf(value){
+ const pair=split(value||'Generation,Load');
+ check(pair.length===2&&pair[0]!==pair[1]&&pair.every(k=>watts.includes(k)),'Выберите две разные линии мощности');
+ return pair;
+}
+for(const id of ['first','second']){
+ options($(id),watts.map(k=>[k,types[k]]));
+ $(id).onchange=()=>update(()=>{
+  const p=model.pages[selected],old=seriesOf(p.include);
+  if($('first').value===$('second').value)$(id==='first'?'second':'first').value=old[id==='first'?0:1];
+  p.include=$('first').value+','+$('second').value;
+ });
+}
+function livePower(k,t=simTime){
+ const base=data.Power[power.indexOf(k)];
+ let used=base.used;
+ if(k==='Generation')used*=1+.11*Math.sin(t*.21)+.045*Math.sin(t*.56);
+ if(k==='Load')used*=1+.48*Math.cos(t*.17)+.17*Math.sin(t*.5);
+ if(k==='Load'&&t>=surgeUntil-12&&t<surgeUntil&&surgeUntil>0)used=Math.max(used,livePower('Generation',t).used+4);
+ if(k==='Balance')used=livePower('Generation',t).used-livePower('Load',t).used;
+ if(['Charge','Discharge','Battery'].includes(k))used*=1+.08*Math.sin(t*.14+power.indexOf(k));
+ if(k!=='Balance'&&k!=='Load')used=Math.min(used,base.max);
+ return {...base,used};
+}
+function sampleLine(k,p,r){
+ const key=k==='Stock'?k+'/'+p.include:k;
+ let points=historyByKey.get(key);
+ const at=t=>power.includes(k)?livePower(k,t).used:r.used;
+ if(!points){
+  points=[];
+  for(let t=simTime-300;t<simTime;t+=2)points.push([t,at(t)]);
+  historyByKey.set(key,points);
+ }
+ if(points.at(-1)[0]===simTime)points.pop();
+ points.push([simTime,at(simTime)]);
+ while(points.length>151)points.shift();
+ return points.filter(pt=>pt[0]>=simTime-model.window);
+}
+function graphData(p,r){
+ const series=p.kind==='Power'?seriesOf(p.include):[p.kind];
+ return series.map(k=>sampleLine(k,p,r));
+}
+function chart(p,r,x,y,w,h){
+ const pair=p.kind==='Power',series=pair?seriesOf(p.include):[p.kind];
+ const lines=graphData(p,r),sc=p.scale;
+ const values=lines.flat().map(pt=>pt[1]);
+ let lo=Math.min(...values),hi=Math.max(...values);
+ const pad=lo===hi?Math.max(1,Math.abs(hi)*.08):(hi-lo)*.09;
+ lo=lo>=0?Math.max(0,lo-pad):lo-pad;hi+=pad;
+ const eta=p.flags.includes('E')?'':demoEta(p);
+ const left=x+w*.155,span=w*.83,top=y+h*.07,height=h*((pair||eta)?.46:.59);
+ const start=lines[0][0][0],dt=simTime-start;
+ const X=t=>left+span*(t-start)/dt,Y=v=>top+height*(hi-v)/(hi-lo);
+ const unit=pair?'МВт':(r.unit||'л').trim();
+ if(series.includes('Generation')&&series.includes('Load')){
+  const gen=lines[series.indexOf('Generation')],load=lines[series.indexOf('Load')];
+  for(let i=1;i<gen.length;i++){
+   const d0=load[i-1][1]-gen[i-1][1],d1=load[i][1]-gen[i][1];
+   if(d0<=0&&d1<=0)continue;
+   let a=X(gen[i-1][0]),b=X(gen[i][0]);
+   if(d0<=0||d1<=0){
+    const cross=a+(b-a)*d0/(d0-d1);
+    if(d0<=0)a=cross;else b=cross;
+   }
+   box(a,top,b-a,height,'#6a2530');
+  }
+ }
+ for(let i=0;i<3;i++){
+  const yy=top+i*height/2,xx=left+i*span/2;
+  if(!p.flags.includes('G'))box(left,yy,span,1,track);
+  label(fmt(hi-(hi-lo)*i/2),left-w*.02,yy,w*.13,h*.135,sc,ink,true);
+  const t=(i===2?'0':'−'+fmt(dt*(2-i)/2))+' с';
+  if(i===1)center(t,xx,top+height+h*.105,w*.24,h*.125,sc);
+  else label(t,xx,top+height+h*.105,w*.24,h*.125,sc,ink,i===2);
+ }
+ label(unit,left-w*.02,top+height+h*.105,w*.13,h*.125,sc,ink,true);
+ box(left,top,1,height,ink);box(left,top+height,span,1,ink);
+ if(lo<0&&hi>0)box(left,Y(0),span,1,ink);
+ lines.forEach((pts,j)=>{
+  const c=j?'#ffb945':p.tint?'#'+p.tint:cyan;
+  ctx.beginPath();
+  for(const [t,v] of pts)ctx.lineTo(X(t),Y(v));
+  ctx.strokeStyle=c;ctx.lineWidth=Math.max(1,Math.min(span,height)*.027);ctx.stroke();
+  if(!p.flags.includes('F')){
+   ctx.lineTo(left+span,top+height);ctx.lineTo(left,top+height);ctx.closePath();
+   ctx.fillStyle=c+'33';ctx.fill();
+  }
+  const vals=pts.map(pt=>pt[1]),avg=vals.reduce((s,n)=>s+n,0)/vals.length;
+  let text=pair?types[series[j]]:unit;
+  if(!p.flags.includes('V'))text+='  '+fmt(vals.at(-1));
+  if(!pair&&r.max&&!p.flags.includes('P'))text+='  '+fmt(r.used*100/r.max)+'%';
+  if(!p.flags.includes('S'))text+='    мин '+fmt(Math.min(...vals))+'    ср '+fmt(avg)+'    макс '+fmt(Math.max(...vals));
+  const yy=y+h*((pair||eta)?.78+j*.15:.90);
+  box(x,yy-h*.0135,w*.035,h*.027,c);
+  label(text,x+w*.05,yy,w*.95,h*.15,sc,c);
+  if(eta)label(eta,x,y+h*.93,w,h*.15,sc,cyan);
+ });
+}
+function advanceSimulation(){
+ if(!simulating||drag)return;
+ simTime+=2;
+ draw();
+}
+$('sim').onclick=()=>{
+ simulating=!simulating;
+ $('sim').textContent=simulating?'Пауза симуляции':'Запустить симуляцию';
+};
+$('spike').onclick=()=>{surgeUntil=simTime+12;draw()};
+setInterval(advanceSimulation,2000);
+// Повторяем деление с точностью float в игровом скрипте.
+function listLines(a,p){
+ return Math.max(1,Math.floor(Math.fround(a.lines/Math.fround(p.scale))));
+}
+function readings(){
+ const items=source('Items'),totals=source('Summary'),alerts=[];
+ const goals=model.goals.map(g=>{
+  const r=items.find(r=>lower(r.code)===lower(g.code))||{used:0,name:g.code.split('/')[1],unit:/^(Ore|Ingot)\//i.test(g.code)?' кг':' шт.'};
+  if(r.used<g.max)alerts.push({name:r.name+'  −'+fmt(g.max-r.used)+r.unit,level:1,code:r.name});
+  return {...r,...g};
+ });
+ const pages=model.pages.map(p=>{
+  const k=p.kind;
+  let rows=k==='Alerts'?alerts:k==='Summary'?totals:k==='Goals'?goals:k==='Missing'?goals.filter(r=>r.used<r.max):k==='Items'?items.filter(r=>r.used):p.style==='List'?data[k]:null;
+  if(rows)return {p,rows};
+  if(k==='Power'){graphData(p);return {p}}
+  const r=power.includes(k)?livePower(k):k==='Stock'?[...goals,...items].find(r=>lower(r.code)===lower(p.include))||{used:0,max:0,unit:/^(Ore|Ingot)\//i.test(p.include)?' кг':' шт.'}:totals.find(r=>r.code===k);
+  if(p.style==='Graph')graphData(p,r);
+  const pct=r.max?r.used*100/r.max:0,l=level(p,pct);
+  if(l&&r.max)alerts.push({name:title(p)+'  '+fmt(pct)+'%',code:title(p),level:l});
+  return {p,r,pct,l};
+ });
+ return model.areas.map(a=>a.pages.flatMap((index,pageNo)=>{
+  const {p,rows,...rest}=pages[index];
+  if(!rows)return [{p,index,pageNo,count:1,...rest}];
+  const inc=split(p.include).map(lower),exc=split(p.exclude).map(lower);
+  const list=rows.filter(r=>{
+   const codes=['*',lower(r.code)];if(r.unit)codes.push(...lower(r.code).split('/'));
+   return (!inc.length||inc.some(t=>codes.includes(t)))&&!exc.some(t=>codes.includes(t));
+  });
+  const lines=listLines(a,p),capacity=lines*p.columns,count=Math.max(1,Math.ceil(list.length/capacity));
+  return Array.from({length:count},(_,j)=>({p,index,pageNo,lines,count,part:j,rows:list.slice(j*capacity,(j+1)*capacity)}));
+ }));
+}
+function counter(a,sheet){
+ const labels=[];
+ if(a.pages.length>1)labels.push('Стр. '+(sheet.pageNo+1)+'/'+a.pages.length);
+ if(sheet.count>1)labels.push('Лист '+(sheet.part+1)+'/'+sheet.count);
+ return labels.join(' · ');
+}
+
+function center(t,x,y,w,h,sc,c=ink){
+ if(!t)return;
+ ctx.font='100px Arial';const px=Math.min(w*100/Math.max(1,ctx.measureText(t).width),h*Math.min(1,.72*sc)*.85);
+ ctx.font=px+'px Arial';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=c;ctx.fillText(t,x,y);
+}
+function demoEta(p){
+ return p.kind==='Battery'?'До цели 35 мин':p.kind==='Cargo'?'До цели 2,7 ч':['Oxygen','Hydrogen','Stock'].includes(p.kind)?'До нуля 4,2 ч':'';
+}
+function gauge({p,r,pct,l},x,y,w,h){
+ if(p.style==='Graph'){chart(p,r,x,y,w,h);return}
+ const sc=p.scale,cx=x+w/2,ratio=Math.min(1,Math.abs(pct)/100);
+ const c=p.tint?'#'+p.tint:['ArcSolid','ArcSteps'].includes(p.style)?cyan:colors[l];
+ const eta=demoEta(p);
+ if(eta&&!p.flags.includes('E')){center(eta,cx,y+h*.92,w,h*.16,sc,cyan);h*=.84}
+ if(!p.flags.includes('V')){
+  center(fmt(r.used)+(r.max?' / '+fmt(r.max):'')+(r.unit||' л'),cx,y+h*.88,w,h*.22,sc);h*=.76;
+ }
+ let ny=y+h*.5,nw=w,nh=h*.62;
+ const ring=p.style==='Ring';
+ if(ring||p.style.startsWith('Arc')){
+  const rad=Math.min(w/2,h/(ring?2:1))*.96,cy=y+h*.5+(ring?0:rad*.5);
+  const split=['ArcSteps','ArcSegments'].includes(p.style),n=split?p.parts:1;
+  const t=rad*p.thick/100,start=ring?-Math.PI/2:Math.PI,span=ring?2*Math.PI:Math.PI;
+  for(let i=0;i<n;i++){
+   const a=(i+(split?.055:0))/n,b=(i+1-(split?.055:0))/n;
+   const f=(i+.5)/n;
+   const color=p.style==='ArcSegments'?['#ff645c','#ffb945','#ffd72a','#9cd62c','#47e1a4'][Math.floor((p.crit>p.warn?1-f:f)*5)]:c;
+   for(const [to,tint] of [[b,track],[Math.min(b,ratio),color]]){
+    if(to<=a)continue;
+    ctx.beginPath();ctx.arc(cx,cy,rad-t/2,start+span*a,start+span*to);ctx.lineWidth=t;ctx.strokeStyle=tint;ctx.stroke();
+   }
+  }
+  nw=rad*(1-p.thick/100)*1.6;nh=nw*.44;ny=cy-(ring?0:nh*.45);
+ }else if(p.style==='Vertical'){
+  const width=w*.18;
+  box(x,y,width,h,track);
+  if(p.kind==='Balance'){
+   const zero=y+h/2;
+   if(r.used!==0){
+    const length=h*.5*(r.max>0?ratio:1),surplus=r.used>0;
+    box(x,surplus?zero-length:zero,width,length,surplus?colors[0]:colors[2]);
+   }
+   box(x,zero-1,width,2,ink);
+  }else box(x,y+h*(1-ratio),width,h*ratio,c);
+  nw=w*.75;
+ }else if(p.style!=='Compact'){
+  box(x,y+h*.73,w,h*.2,track);box(x,y+h*.73,w*ratio,h*.2,c);ny=y+h*.35;
+ }
+ if(r.max&&!p.flags.includes('P'))center(fmt(Math.round(pct*10)/10)+'%',cx+(p.style==='Vertical'?w*.1:0),ny,nw,nh,sc);
+}
+function draw(){
+ const custom=!$('format').value;$('custom').hidden=!custom;
+ [W,H]=custom?['width','height'].map(id=>Math.max(32,Math.min(4096,Math.round(+$(id).value)))):$('format').value.split(',').map(Number);
+ const fit=Math.min(Math.max(100,$('stage').clientWidth-32)/W,Math.max(300,innerHeight*.56)/H);
+ const res=Math.min(4,Math.max(1,fit*devicePixelRatio));
+ canvas.width=Math.round(W*res);canvas.height=Math.round(H*res);
+ canvas.style.width=W*fit+'px';canvas.style.height=H*fit+'px';ctx.scale(canvas.width/W,canvas.height/H);
+ $('dims').textContent=W+' × '+H;
+ const head=Math.min(H*.1,W*.085),dx=W/model.cols,dy=(H-head)/model.rows,g=Math.min(dx,dy)*.045;
+ layout={head,dx,dy};
+ box(0,0,W,H,'#060e17');
+ label('[KBI] KOTBUZ INDUSTRIES',head*.2,head/2,W*.72,head*.8,1,cyan);
+ label('v1.3.2',W-head*.2,head/2,W*.2,head*.8,1,ink,true);
+ sheets=readings();
+ const preview=sheets[active].find(s=>s.index===selected);
+ $('density').hidden=!preview?.lines;
+ if(preview?.lines)$('density').textContent='Строк в столбце '+preview.lines+' · мест на листе '+preview.lines*preview.p.columns+(preview.count>1?' · листов '+preview.count:'');
+ rects=model.areas.map((a,i)=>{
+  const all=sheets[i],total=all.length;
+  a.pos=(a.pos%total+total)%total;
+  const sheet=all[a.pos],{p,rows,lines}=sheet,sc=p.scale;
+  const rowScale=rows?sc*lines/a.lines:sc;
+  let x=(a.x-1)*dx+g,y=head+(a.y-1)*dy+g,w=a.w*dx-2*g,h=a.h*dy-2*g;
+  const rect={x,y,w,h};
+  box(x,y,w,h,p.back?'#'+p.back:'#0f202e');
+  const titled=!p.flags.includes('T'),cap=titled||total>1?Math.min(h*.18,w*.16):0;
+  const info=(a.paused?'II ':'')+counter(a,sheet),both=a.pages.length>1&&sheet.count>1;
+  if(p.kind==='Alerts'&&lines===1&&p.columns===1&&w>h*4){
+   if(titled)label(title(p),x+w*.02,y+h*.5,w*.2,h*.77,sc,ink);
+   const right=total===1?.98:both?.70:.82,left=titled?.25:.03;
+   if(total>1)label(info,x+w*.98,y+h*.5,w*(.98-right),h*.7,sc,cyan,true);
+   const r=rows[0];label(r?r.name:'Всё в норме',x+w*left,y+h*.5,w*(right-left-.02),h*.8,rowScale,r?colors[r.level]:cyan);
+   return rect;
+  }
+  if(titled)label(title(p),x+w*.04,y+cap/2,w*(total===1?.92:both?.43:.60),cap,sc,ink);
+  if(total>1)label(info,x+w*.96,y+cap/2,w*(both?.46:.29),cap,sc,cyan,true);
+  x+=w*.04;w*=.92;y+=cap;h=(h-cap)*.96;
+  if(!rows)gauge(sheet,x,y,w,h);
+  else{
+   if(!rows.length)center(p.kind==='Alerts'?'Всё в норме':p.kind==='Missing'?'Дефицита нет':'Нет данных',x+w/2,y+h/2,w,h*.7,sc,cyan);
+   const d=h/lines,gap=p.columns===1?0:w*.022,step=(w+gap)/p.columns,left=x;
+   const perColumn=Math.floor(rows.length/p.columns),extra=rows.length%p.columns;
+   let column=0,nextRow=0;
+   rows.forEach(r=>{
+    const col=column,row=nextRow,x=left+step*col,w=step-gap;
+    if(++nextRow===perColumn+(col<extra?1:0)){column++;nextRow=0}
+    const yy=y+row*d,name=p.flags.includes('I')?r.code:r.name;
+    if(col&&row===0)box(x-gap/2,y,1,h,track);
+    if(p.kind==='Alerts'){label(name,x,yy+d*.5,w,d,rowScale,colors[r.level]);return}
+    const pct=r.max?r.used*100/r.max:0,l=p.kind==='Summary'&&r.code==='Cargo'?level({warn:80,crit:95},pct):level(p,pct);
+    let val=p.kind==='Missing'?'−'+fmt(r.max-r.used):fmt(r.used)+(r.max?' / '+fmt(r.max):'');
+    val=p.flags.includes('V')?'':val+(r.unit||' л');
+    if(r.max&&!p.flags.includes('P'))val+='  '+fmt(Math.round(pct*10)/10)+'%';
+    const color=r.max&&l?colors[l]:p.tint?'#'+p.tint:cyan;
+    label(name,x,yy+d*.44,w*.44,d*.83,rowScale,ink);label(val,x+w,yy+d*.44,w*.54,d*.83,rowScale,color,true);
+    if(r.max){box(x,yy+d*.87,w,d*.07,track);box(x,yy+d*.87,w*Math.min(1,pct/100),d*.07,color)}
+   });
+  }
+  return rect;
+ });
+ if(edit){
+  if(drag){
+   for(let i=1;i<model.cols;i++)box(i*dx,head,1,H-head,'#ffffff33');
+   for(let i=1;i<model.rows;i++)box(0,head+i*dy,W,1,'#ffffff33');
+  }
+  const {x,y,w,h}=rects[active];ctx.strokeStyle='#61e5c4';ctx.lineWidth=2/fit;
+  ctx.strokeRect(x,y,w,h);box(x+w-9/fit,y+h-9/fit,10/fit,10/fit,'#61e5c4');
+ }
+ const a=model.areas[active];$('status').textContent=counter(a,sheets[active][a.pos]);
+ $('status').hidden=!$('status').textContent;
+ for(const id of ['prev','next','pause','home'])$(id).disabled=sheets[active].length===1;
+ $('pause').textContent=a.paused?'Продолжить':'Пауза';
+}
+
+function sync(){
+ if(!dirty)$('raw').value=encode(model);
+ $('command').textContent='Команды для области A'+(active+1)+' — NEXT, PREV, PAUSE, HOME. Пример — NEXT '+model.id+':'+(active+1)+'.';
+ draw();
+}
+function update(fn,full=true){
+ const backup=structuredClone(model);
+ try{fn();parse(encode(model));if(full)render();else sync()}
+ catch(e){model=backup;active=Math.min(active,model.areas.length-1);selected=Math.min(selected,model.pages.length-1);toast(e.message);render()}
+}
+function changePage(i){
+ selected=i;
+ const a=model.areas[active],pos=readings()[active].findIndex(t=>t.index===i);
+ if(pos>=0){a.pos=pos;a.start=Date.now()}
+ render();
+}
+function choose(i){
+ active=i;selected=sheets[i][model.areas[i].pos].index;render();
+}
+function field(parent,name,obj,k,min,max){
+ const l=el('label',$(parent),name),e=el('input',l);e.type='number';e.min=min;e.max=max;e.value=obj[k];e.id=parent+'_'+k;
+ e.onchange=()=>update(()=>{obj[k]=num(e.value,min,max,name)});
+}
+function render(){
+ const a=model.areas[active],p=model.pages[selected];
+ $('areas').replaceChildren();$('geometry').replaceChildren();$('sequence').replaceChildren();
+ $('pages').replaceChildren();$('appearance').replaceChildren();$('flags').replaceChildren();$('goals').replaceChildren();
+ $('settings').querySelectorAll('label:not(:first-child)').forEach(e=>e.remove());
+ model.areas.forEach((v,i)=>button($('areas'),'A'+(i+1),()=>choose(i)).classList.toggle('active',active===i));
+ $('areaName').textContent='Область A'+(active+1);
+ $('deleteArea').disabled=model.areas.length===1;$('addArea').disabled=model.areas.length>=16;
+ options($('focus'),model.areas.map((a,i)=>[i,'Область A'+(i+1)]));$('focus').value=active;
+ for(const [k,n] of Object.entries({x:'Столбец',y:'Строка',w:'Ширина',h:'Высота',sec:'Интервал, с',lines:'Базовых строк'}))
+  field('geometry',n,a,k,k==='sec'?0:1,k==='sec'?86400:k==='lines'?16:24);
+ const names=model.pages.map((v,i)=>[i,'P'+(i+1)+' · '+title(v)]);
+ a.pages.forEach((j,i)=>{
+  const row=el('div',$('sequence'),'','row'),s=el('select',row);options(s,names);s.value=j;
+  s.onchange=()=>{a.pages[i]=+s.value;changePage(+s.value)};
+  button(row,'↑',()=>{a.pages.splice(i-1,0,a.pages.splice(i,1)[0]);changePage(j)},'Выше').disabled=!i;
+  button(row,'×',()=>{a.pages.splice(i,1);changePage(a.pages[0])},'Убрать из области').disabled=a.pages.length===1;
+ });
+ $('append').textContent='＋ P'+(selected+1)+' в A'+(active+1);$('append').disabled=a.pages.includes(selected);
+ names.forEach(([i,t])=>button($('pages'),t,()=>changePage(i)).classList.toggle('active',i===selected));
+ $('deletePage').disabled=names.length===1;$('addPage').disabled=names.length>=32;
+ $('editing').textContent='P'+(selected+1)+(a.pages.includes(selected)?' · в этой области':' · вне области');
+ for(const k of ['kind','style','title','group','include','exclude','scale'])$(k).value=p[k];
+ $('columnBox').hidden=p.style!=='List'||power.includes(p.kind)||p.kind==='Stock';
+ $('columns').value=p.columns;
+ $('title').placeholder=types[p.kind];
+ $('style').disabled=keys.indexOf(p.kind)>=11;
+ const pair=p.kind==='Power';
+ $('series').hidden=!pair;
+ $('appearance').hidden=pair;
+ $('appearance').nextElementSibling.hidden=pair;
+ if(pair)[$('first').value,$('second').value]=seriesOf(p.include);
+ $('groupBox').hidden=!pair&&!power.includes(p.kind);
+ $('filters').hidden=pair||power.includes(p.kind)||(['Cargo','Hydrogen','Oxygen'].includes(p.kind)&&p.style!=='List');
+ const single=p.kind==='Stock';
+ $('incTitle').textContent=single?'Код предмета':'Включить';
+ $('excludeBox').hidden=$('minus').hidden=single;
+ const choices=source(['Cargo','Hydrogen','Oxygen','Summary'].includes(p.kind)?p.kind:'Items').map(r=>[r.code,r.name]);
+ if(!single&&['Items','Goals','Missing'].includes(p.kind))choices.unshift(['Ore','Руда'],['Ingot','Слитки'],['Component','Компоненты']);
+ options($('options'),choices);
+ for(const [k,n] of Object.entries({warn:'Жёлтый, %',crit:'Красный, %',thick:'Толщина, %',parts:'Сегменты'}))
+  field('appearance',n,p,k,k==='parts'?2:k==='thick'?5:-100,k==='parts'?24:k==='thick'?45:100);
+ $('tint').value='#'+(p.tint||'3acff2');$('back').value='#'+(p.back||'0f202e');
+ const signed=p.kind==='Balance'&&p.style==='Vertical';
+ $('tint').disabled=signed;
+ $('balanceHint').hidden=!signed;
+ for(const [k,n] of Object.entries(p.style==='Graph'?{T:'Название',V:'Текущее',S:'Статистика',G:'Сетка',F:'Заливка',...pair?{}:{P:'Процент',E:'Прогноз'}}:{T:'Название',P:'Процент',V:'Значения',E:'Прогноз',I:'Коды вместо имён'})){
+  const l=el('label',$('flags')),e=el('input',l);e.type='checkbox';e.checked=p.flags.includes(k)===(k==='I');l.append(' '+n);
+  e.onchange=()=>{p.flags=p.flags.includes(k)?p.flags.replace(k,''):p.flags+k;sync()};
+ }
+ $('id').value=model.id;$('touch').checked=model.touch;
+ for(const [k,n,min,max] of [['surface','Поверхность',0,999],['cols','Столбцов',1,24],['rows','Строк сетки',1,24],['window','История и прогноз, с',10,300]])field('settings',n,model,k,min,max);
+ model.goals.forEach((v,i)=>{
+  const row=el('div',$('goals'),'','row'),code=el('input',row),qty=el('input',row);
+  code.value=v.code;code.title=v.code;code.setAttribute('list','codes');qty.type='number';qty.value=v.max;qty.min=1;
+  code.onchange=()=>update(()=>v.code=code.value.trim());qty.onchange=()=>update(()=>v.max=+qty.value);
+  button(row,'×',()=>{model.goals.splice(i,1);render()},'Удалить цель');
+ });
+ $('addGoal').disabled=model.goals.length>=64;
+ $('mode').textContent=edit?'Проверить касания':'Редактировать';
+ $('help').textContent=edit?'Перетаскивайте область за центр, меняйте размер за правый нижний угол. Для объединения освободите соседние ячейки и растяните область. Интервал 0 отключает таймер.':'Левая и правая треть листают область, центр ставит на паузу, верх центра возвращает первый лист. Кнопка «Авто» запускает таймеры браузера.';
+ sync();
+}
+function load(text){
+ const next=parse(text);model=next;historyByKey.clear();active=0;selected=model.areas[0].pages[0];dirty=false;playing=false;
+ $('play').textContent='▶ Авто';$('cancel').hidden=true;$('msg').textContent='';render();
+}
+$('addArea').onclick=()=>{
+ for(let y=1;y<=model.rows;y++)for(let x=1;x<=model.cols;x++){
+  if(model.areas.some(b=>x>=b.x&&x<b.x+b.w&&y>=b.y&&y<b.y+b.h))continue;
+  active=model.areas.push({x,y,w:1,h:1,lines:4,sec:0,pages:[selected],pos:0,start:Date.now(),paused:false})-1;
+  render();return;
+ }
+ toast('Нет свободных ячеек. Уменьшите область или расширьте сетку.');
+};
+$('deleteArea').onclick=()=>{model.areas.splice(active,1);active=0;changePage(model.areas[0].pages[0])};
+$('addPage').onclick=()=>{const j=model.pages.push(page('Battery|Ring'))-1;model.areas[active].pages.push(j);changePage(j)};
+$('deletePage').onclick=()=>{
+ model.pages.splice(selected,1);
+ for(const a of model.areas){a.pages=a.pages.filter(n=>n!==selected).map(n=>n>selected?n-1:n);if(!a.pages.length)a.pages=[0];a.pos=0}
+ changePage(model.areas[active].pages[0]);
+};
+$('append').onclick=()=>{model.areas[active].pages.push(selected);changePage(selected)};
+$('addGoal').onclick=()=>{
+ const r=source('Items').find(r=>!model.goals.some(g=>lower(g.code)===lower(r.code)));
+ let i=1;while(model.goals.some(g=>lower(g.code)==='component/item'+i))i++;
+ model.goals.push({code:r?r.code:'Component/Item'+i,max:1000});render();
+};
+$('kind').onchange=()=>{
+ const k=$('kind').value,old=model.pages[selected];
+ const p=page(k+'|'+(k==='Power'?'Graph':keys.indexOf(k)>=11?'List':old.style)+(k==='Stock'?'||Component/SteelPlate':''));
+ model.pages[selected]=p;changePage(selected);
+};
+$('columns').onchange=()=>{
+ model.pages[selected].columns=+$('columns').value;
+ changePage(selected);
+};
+$('scale').oninput=()=>{
+ const e=$('scale');
+ if(!e.value||!e.checkValidity()||!/^(?:\d+\.?\d*|\.\d+)$/.test(e.value))return;
+ model.pages[selected].scale=+e.value;
+ const a=model.areas[active],pos=readings()[active].findIndex(s=>s.index===selected);
+ if(pos>=0){a.pos=pos;a.start=Date.now()}
+ sync();
+};
+$('scale').onchange=()=>{$('scale').oninput();$('scale').value=model.pages[selected].scale};
+for(const k of ['include','exclude','group','title','style','id']){
+ $(k).onchange=()=>update(()=>{
+  const obj=k==='id'?model:model.pages[selected];obj[k]=$(k).value.trim().replace(/\|/g,'');
+ });
+}
+for(const k of ['tint','back'])$(k).oninput=()=>{model.pages[selected][k]=$(k).value.slice(1);sync()};
+$('autoColor').onclick=()=>{model.pages[selected].tint=model.pages[selected].back='';render()};
+$('touch').onchange=()=>{model.touch=$('touch').checked;sync()};
+function filter(k){
+ const p=model.pages[selected],v=$('options').value;
+ if(p.kind==='Stock')p.include=v;
+ else for(const key of ['include','exclude']){
+  const a=split(p[key]).filter(t=>lower(t)!==lower(v));if(key===k)a.push(v);p[key]=a.join(',');
+ }
+ changePage(selected);$('options').value=v;
+}
+$('plus').onclick=()=>filter('include');$('minus').onclick=()=>filter('exclude');
+function turn(i,cmd){
+ const a=model.areas[i];
+ if(cmd==='pause')a.paused=!a.paused;else if(cmd==='home')a.pos=0;else a.pos+=cmd==='next'?1:-1;
+ a.start=Date.now();draw();
+}
+for(const k of ['prev','next','pause','home'])$(k).onclick=()=>{turn(active,k);choose(active)};
+$('focus').onchange=()=>choose(+$('focus').value);
+$('mode').onclick=()=>{edit=!edit;render()};
+$('play').onclick=()=>{
+ playing=!playing;for(const a of model.areas)a.start=Date.now();
+ $('play').textContent=playing?'Ⅱ Стоп':'▶ Авто';
+};
+setInterval(()=>{if(playing&&!drag)model.areas.forEach((a,i)=>{if(!a.paused&&a.sec&&Date.now()-a.start>=a.sec*1000)turn(i,'next')})},200);
+function pointer(e){
+ const b=canvas.getBoundingClientRect();return [(e.clientX-b.left)*W/b.width,(e.clientY-b.top)*H/b.height];
+}
+canvas.onpointerdown=e=>{
+ const [x,y]=pointer(e),i=rects.findIndex(r=>x>=r.x&&y>=r.y&&x<=r.x+r.w&&y<=r.y+r.h);
+ if(i<0)return;
+ const r=rects[i],u=(x-r.x)/r.w,v=(y-r.y)/r.h;
+ if(!edit){active=i;turn(i,u<.333?'prev':u>.667?'next':v<.35?'home':'pause');choose(i);return}
+ choose(i);drag={x,y,resize:u>.8&&v>.72,orig:{...model.areas[i]}};
+ canvas.setPointerCapture(e.pointerId);
+};
+canvas.onpointermove=e=>{
+ if(!drag)return;
+ const [x,y]=pointer(e),{dx,dy}=layout,a=drag.orig;
+ const b={...a},sx=Math.round((x-drag.x)/dx),sy=Math.round((y-drag.y)/dy);
+ if(drag.resize){b.w+=sx;b.h+=sy}else{b.x+=sx;b.y+=sy}
+ if(Math.min(b.x,b.y,b.w,b.h)<1)return;
+ const old=model.areas[active];model.areas[active]=b;
+ try{valid(model);draw()}catch{model.areas[active]=old}
+};
+function finish(cancel){if(!drag)return;if(cancel)model.areas[active]=drag.orig;drag=null;render()}
+canvas.onpointerup=()=>finish(false);canvas.onpointercancel=()=>finish(true);
+window.onkeydown=e=>{if(e.key==='Escape')finish(true)};
+$('raw').oninput=()=>{
+ dirty=$('raw').value!==encode(model);
+ $('msg').textContent=dirty?'Текст ещё не применён. Для возврата к форме нажмите «Отменить текст».':'';
+ $('cancel').hidden=!dirty;
+};
+$('cancel').onclick=()=>{dirty=false;$('cancel').hidden=true;$('msg').textContent='';sync()};
+$('apply').onclick=()=>{
+ try{load($('raw').value);$('cancel').hidden=true;toast('Настройки применены')}
+ catch(e){$('msg').textContent=e.message}
+};
+$('copy').onclick=async()=>{
+ if(dirty){$('msg').textContent='Сначала примените или отмените текст.';return}
+ try{await navigator.clipboard.writeText(encode(model))}
+ catch(e){$('raw').select();if(!document.execCommand('copy'))return toast('Нажмите Ctrl+C для копирования')}
+ toast('Custom Data скопированы');
+};
+
+options($('category'),Object.entries(groups));$('category').value='Power';options($('kind'),Object.entries(types));options($('style'),Object.entries(styles));
+for(const r of source('Items'))$('codes').append(new Option(r.name,r.code));
+$('category').onchange=samples;
+$('restore').onclick=()=>{data=structuredClone(defaults);historyByKey.clear();surgeUntil=-1;samples();draw()};
+$('save').onclick=()=>{
+ try{check(!dirty,'Примените текст перед сохранением');localStorage.setItem('KBI.Dashboard',encode(model));toast('Сохранено в «Моя раскладка»')}catch(e){toast(e.message)}
+};
+$('load').onclick=()=>{
+ try{const t=templates[$('preset').selectedIndex]||localStorage.getItem('KBI.Dashboard');check(t,'Сначала сохраните раскладку');if(confirm('Заменить текущую раскладку?'))load(t)}catch(e){toast(e.message)}
+};
+for(const k of ['format','width','height'])$(k).oninput=draw;
+$('format').value='1024,512';
+load(example);samples();
+new ResizeObserver(draw).observe($('stage'));
+window.addEventListener('resize',draw);
+</script>
+</html>
