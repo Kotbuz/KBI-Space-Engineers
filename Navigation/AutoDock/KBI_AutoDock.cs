@@ -1,5 +1,6 @@
 /*
- * [KBI] KOTBUZ INDUSTRIES | AutoDock v2.1.0
+ * [KBI] KOTBUZ INDUSTRIES | AutoDock v2.2.0
+ * 2.2.0 — проверка массы для Navigation 1.2, пауза до конца посадки.
  * 2.1.0 — SCRIPT идёт носом к порту, после торможения принимает курс посадки.
  * В [KBI.Motion] ShortApproach=25 задаёт порог короткого захода в метрах.
  * 2.1.0 — совместная работа с [KBI] Navigation 1.0 через KBI.NAV.LOCAL.1.
@@ -237,7 +238,7 @@ double Range=3000,maxCruise=120,brakeReserve=1.3,reaction=0.65;
 // Координаты — целые миллиметры, направления — миллионные доли.
 // Формат одинаков для клиентов с разными языками игры.
 const double LinkTimeout=60;
-const string VersionNo="2.1.0", Wire="KBI.DOCK.1", PadPrefix="[KBI] Pad ";
+const string VersionNo="2.2.0", Wire="KBI.DOCK.1", PadPrefix="[KBI] Pad ";
 const string DebugSection="KBI.Debug";
 const string DebugDefaults=@"[KBI.Debug]
 ; Только офлайн, нужен Programmable Block DebugAPI
@@ -686,7 +687,9 @@ void StartAI() {
 long navId;
 string navToken="",navHome="";
 double navUntil;
-bool navFlying;
+bool navFlying,navV2;
+double navMargin;
+double FlightMargin(){return navId!=0&&navV2?Math.Max(margin,navMargin):margin;}
 void NavReply(string status) {
     if(navId!=0) IGC.SendUnicastMessage(navId,"KBI.NAV.LOCAL.1",navToken+"|"+status);
 }
@@ -696,14 +699,33 @@ void NavDrop(string reason) {
 void NavCommand(string cmd) {
     var a=cmd.Split(' ');
     if(a.Length<3) return;
+    // Запрос без включения двигателей и без захвата управления.
+    if(a[1]=="CHECK") {
+        var reader=Named<IMyProgrammableBlock>("Navigation");
+        if(reader==null)return;
+        string result="Занят AutoDock";
+        if(navId==0 && phase==Stage.Idle) {
+            try {
+                Scan(); Settings(); CheckOtherPorts();
+                Need(plug.IsWorking,"Проверь разъём");
+                result="OK|"+(Connected()?(long)LocalMass():0);
+            } catch(Exception e){result=e.Message.Replace('|',' ');}
+        }
+        IGC.SendUnicastMessage(reader.EntityId,"KBI.NAV.LOCAL.1",a[2]+"|CHECK|"+result);
+        return;
+    }
     if(a[1]=="START") {
-        if(navId!=0 || phase!=Stage.Idle || a.Length!=4) return;
+        if(navId!=0 || phase!=Stage.Idle || (a.Length!=4 && a.Length!=5)) return;
         var client=Named<IMyProgrammableBlock>("Navigation");
         Need(client!=null,"Нет [KBI] Navigation");
         navId=client.EntityId; navToken=a[2]; navUntil=time+3; probing=false;
         alarm=false; failedKn=neededKn=0;
         Scan(); Settings(); CheckOtherPorts();
-        navHome=a[3];
+        navV2=a.Length==5;
+        navMargin=navV2?1+int.Parse(a[4])/100.0:1;
+        Need(plug.IsWorking,"Проверь разъём");
+        Need(a[3]!="~"||!Connected(),"HOLD только в полёте");
+        navHome=a[3]=="~"?"-":a[3];
         Dock target=navHome=="-"?null:Lookup(navHome);
         Need(navHome=="-" || target!=null,"Нет профиля "+navHome);
         if(target!=null) NavReply("BASE|"+Pack(target.pos)+"|"+(int)Range);
@@ -719,17 +741,21 @@ void NavCommand(string cmd) {
     if(navId==0 || navToken!=a[2]) return;
     if(a[1]=="STOP") { End("Ручное управление",false); return; }
     navUntil=time+3;
-    if(a[1]=="PING") { NavReply(navFlying?"FLY":"WAIT"); return; }
+    if(a[1]=="PING") { NavReply(navFlying?"FLY":depart?"WAIT":"LAND"); return; }
     if(a[1]=="LAND" && navFlying && navHome!="-") {
         Neutral(); Scan(); Settings(); Select(navHome); EnsureAntenna(); Start(false);
-        NavReply("LAND"); navId=0; navToken=""; navFlying=false;
+        NavReply("LAND"); navFlying=false;
+        if(!navV2){navId=0;navToken="";}
     }
 }
 void End(string text,bool failed,bool launched=false) {
     if(navId!=0) {
         if(!failed && phase==Stage.Launch && launched) {
             navFlying=true; NavReply("FLY");
-        } else NavDrop(text);
+        } else {
+            if(!failed && text=="Стыковка завершена") NavReply("DONE");
+            NavDrop(text);
+        }
     }
     moveHeld=0;
     // Даже если первый ответ не дошёл, база могла успеть выделить порт.
@@ -786,6 +812,8 @@ void Command(string cmd) {
     if(navId!=0 && time>navUntil) { End("Нет ответа Navigation",true); return; }
     if(cmd.StartsWith("NAV ")) { NavCommand(cmd); return; }
     if(cmd=="") return;
+    if(navId!=0 && cmd=="PAUSE"){End("Пауза Navigation",false);return;}
+    if(navId!=0 && cmd=="ABORT") NavReply("CANCEL");
     if(navId!=0 && cmd!="ABORT") { Echo("Активна навигация / ABORT"); return; }
     probing=false;
     if(cmd=="ABORT") { End("Ручное управление",false); return; }
@@ -876,9 +904,9 @@ void CheckDrive(bool attached) {
     for(int i=0;i<6;i++) {
         double needed=Math.Max(0,-Vector3D.Dot(gravity,axes[i]));
         double free=capacity[i]/mass-needed;
-        if(!(free>0.15 && free>=needed*(margin-1))) {
+        if(!(free>0.15 && free>=needed*(FlightMargin()-1))) {
             failedKn=capacity[i]/1000;
-            neededKn=mass*Math.Max(needed+0.15,needed*margin)/1000;
+            neededKn=mass*Math.Max(needed+0.15,needed*FlightMargin())/1000;
             throw new Exception("Не хватает тяги: "+AxisName(i));
         }
         weakest=Math.Min(weakest,free);
@@ -1125,7 +1153,7 @@ Vector3D PlanLevel() {
     axis=Vector3D.Normalize(axis);
     for(int i=0;i<6;i++) {
         double need=g*PeakLift(axes[i],axis,up,angle);
-        double required=mass*Math.Max(need+0.15,need*margin);
+        double required=mass*Math.Max(need+0.15,need*FlightMargin());
         if(capacity[i]<required) {
             neededKn=required/1000; failedKn=capacity[i]/1000;
             throw new Exception("Поворот: мало тяги "+AxisName(i));
@@ -1198,6 +1226,11 @@ void Control() {
         if(Age()<1.5 || weighing) return;
         Need(Me.CubeGrid.Min==corner && Me.CubeGrid.Max==edge,"Изменился корпус");
         CheckDrive(true);
+        if(navV2&&navId!=0&&unlockUntil==0){
+            double g0=seat.GetNaturalGravity().Length();
+            double extra=capacity[2]/mass-g0;
+            NavReply("LIFT|"+(long)mass+"|"+(int)(100*extra/Math.Max(.1,g0))+"|"+extra.ToString("0.0"));
+        }
         // На большом корабле обход корпуса может длиться дольше снятия опор.
         if(unlockUntil==0) unlockUntil=time+3.5;
         foreach(var f in feet) if(f.IsLocked) f.Unlock();
@@ -1390,7 +1423,7 @@ string KeyCommand() {
     if(chord && (fresh&8)!=0) return "ABORT";
     if(manualOverride && phase!=Stage.Idle && pilot && !chord && seat.MoveIndicator.LengthSquared()>0.04) {
         moveHeld+=tick;
-        if(moveHeld>=overrideDelay) return "ABORT";
+        if(moveHeld>=overrideDelay) return navId!=0?"PAUSE":"ABORT";
     } else moveHeld=0;
     if(phase==Stage.Idle && chord)
         for(int i=1;i<keys.Length;i++) if((fresh&(1<<i))!=0) return commands[i];
@@ -1403,7 +1436,7 @@ public void Main(string argument,UpdateType source) {
     string cmd=(argument??"").Trim().ToUpperInvariant();
     try {
         string key=KeyCommand();
-        if(key=="ABORT" || cmd=="") cmd=key;
+        if(key=="ABORT" || cmd=="" || (key=="PAUSE"&&cmd.StartsWith("NAV PING "))) cmd=key;
         if(cmd=="SCREENS") {
             if(phase==Stage.Idle) numberUntil=time<numberUntil ? 0 : time+10;
             else Echo("SCREENS доступна на стоянке");

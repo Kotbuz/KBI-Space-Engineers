@@ -40,12 +40,12 @@
 
 | Проект | Код | Версия | Назначение |
 |---|---|---|---|
-| [Navigation](Navigation/Navigation/) | [C#](Navigation/Navigation/KBI_Navigation.cs) | 1.1.0 | Планетарный перелёт и обмен метками с сервером базы |
-| [Navigation Server](Navigation/Navigation/) | [C#](Navigation/Navigation/KBI_NavigationServer.cs) | 1.1.0 | Общий каталог меток и обмен с кораблями |
-| [AutoDock](Navigation/AutoDock/) | [C#](Navigation/AutoDock/KBI_AutoDock.cs) | 2.1.0 | Автоматическая стыковка и взлёт |
-| [Navigation Center](Navigation/NavigationCenter/) | [C#](Navigation/NavigationCenter/KBI_NavigationCenter.cs) | 1.0.0 | Управление метками и площадками с дисплеев базы |
-| [Landing Control](Navigation/LandingControl/) | [C#](Navigation/LandingControl/KBI_LandingControl.cs) | 1.3.0 | Бронирование неподвижных посадочных площадок |
-| [Mining Dashboard](Navigation/MiningDashboard/) | [C#](Navigation/MiningDashboard/KBI_MiningDashboard.cs) | 1.2.0 | Приборы бурового корабля и меню навигации |
+| [Navigation](Navigation/Navigation/) | [C#](Navigation/Navigation/KBI_Navigation.cs) | 1.2.0 | Перелёт, общие метки, диагностика, пауза и удержание |
+| [Navigation Server](Navigation/Navigation/) | [C#](Navigation/Navigation/KBI_NavigationServer.cs) | 1.1.1 | Общий каталог меток и обмен с кораблями |
+| [AutoDock](Navigation/AutoDock/) | [C#](Navigation/AutoDock/KBI_AutoDock.cs) | 2.2.0 | Автоматическая стыковка и взлёт |
+| [Navigation Center](Navigation/NavigationCenter/) | [C#](Navigation/NavigationCenter/KBI_NavigationCenter.cs) | 1.1.0 | Управление метками и площадками с дисплеев базы |
+| [Landing Control](Navigation/LandingControl/) | [C#](Navigation/LandingControl/KBI_LandingControl.cs) | 1.4.0 | Бронирование неподвижных посадочных площадок |
+| [Mining Dashboard](Navigation/MiningDashboard/) | [C#](Navigation/MiningDashboard/KBI_MiningDashboard.cs) | 1.3.0 | Приборы бурового корабля и меню навигации |
 | [Lift Monitor](Navigation/Lift/) | [C#](Navigation/Lift/KBI_Lift.cs) | 1.0.0 | Оценка запаса подъёмной тяги и подбор двигателей |
 
 ### Диагностика

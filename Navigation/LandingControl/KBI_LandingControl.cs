@@ -1,5 +1,6 @@
 /*
- * [KBI] KOTBUZ INDUSTRIES | Landing Control v1.3.0
+ * [KBI] KOTBUZ INDUSTRIES | Landing Control v1.4.0
+ * 1.4.0 — имя пристыкованной сетки и время наблюдения за стоянкой и бронью.
  * 1.3.0 — [KBI] Navigation Center управляет доступностью площадок.
  * Закрытие блокирует новые посадки через диспетчера. Взлёт, текущая бронь
  * и ручное соединение доступны. Состояние хранится по EntityId разъёма.
@@ -34,7 +35,7 @@ const string LCD="[KBI] Landing LCD";
 // Координаты — целые миллиметры, направления — миллионные доли.
 // Формат одинаков для клиентов с разными языками игры.
 const float MinimumRadius=3500;
-const string VersionNo="1.3.0", Wire="KBI.DOCK.1", PadPrefix="[KBI] Pad ";
+const string VersionNo="1.4.0", Wire="KBI.DOCK.1", PadPrefix="[KBI] Pad ";
 string Pack(Vector3D v,double scale=1000) {
     return (long)Math.Round(v.X*scale)+","+(long)Math.Round(v.Y*scale)+","+(long)Math.Round(v.Z*scale);
 }
@@ -75,7 +76,8 @@ class Port {
     public IMyShipConnector block;
     public long owner,ship;
     public string session="";
-    public double last;
+    public double last,booked,parked;
+    public long connected;
 }
 List<Port> pads=new List<Port>();
 IMyBroadcastListener inbox;
@@ -86,6 +88,8 @@ string notice="";
 // Номер разъёма постоянен при переименовании. Не удаляем бронь, если
 // разъём временно пропал из терминала при очередном сканировании.
 Dictionary<long,Port> reserved=new Dictionary<long,Port>();
+// Запоминаем имя по разъёму при физическом контакте для следующих заходов.
+Dictionary<long,string> shipNames=new Dictionary<long,string>();
 HashSet<long> closed=new HashSet<long>();
 public void Save() {
     string data="";
@@ -93,6 +97,7 @@ public void Save() {
         var p=item.Value;
         data+=item.Key+"|"+p.owner+"|"+p.ship+"|"+p.session+"\n";
     }
+    foreach(var item in shipNames)data+="N|"+item.Key+"|"+item.Value+"\n";
     foreach(long id in closed)data+="!"+id+"\n";
     Storage=data;
 }
@@ -101,6 +106,7 @@ public Program() {
         if(row=="") continue;
         if(row.StartsWith("!")){closed.Add(long.Parse(row.Substring(1)));continue;}
         var f=row.Split('|');
+        if(f[0]=="N"){shipNames[long.Parse(f[1])]=f[2];continue;}
         reserved[long.Parse(f[0])]=new Port{owner=long.Parse(f[1]),ship=long.Parse(f[2]),
             session=f[3],last=-QuietSeconds};
     }
@@ -133,7 +139,7 @@ void Scan() {
     var fresh=new List<Port>();
     foreach(var b in list) {
         Port p;
-        if(!reserved.TryGetValue(b.EntityId,out p)) p=new Port();
+        if(!reserved.TryGetValue(b.EntityId,out p)) p=pads.Find(old=>old.block.EntityId==b.EntityId)??new Port();
         p.block=b; fresh.Add(p);
     }
     fresh.Sort((a,b)=>string.CompareOrdinal(a.block.CustomName,b.block.CustomName));
@@ -180,7 +186,9 @@ void Center(MyIGCMessage msg){
                 data.Append('\n').Append(id).Append('|').Append(Name(p).Replace('|',' ').Replace('\n',' ').Replace('\r',' '))
                     .Append('|').Append(Status(p)).Append('|').Append(closed.Contains(id)?"1":"0")
                     .Append('|').Append(p.owner).Append('|').Append(p.session.Replace('\n',' ').Replace('\r',' '))
-                    .Append('|').Append(p.owner!=0&&time-p.last>=QuietSeconds?"1":"0");
+                    .Append('|').Append(p.owner!=0&&time-p.last>=QuietSeconds?"1":"0")
+                    .Append('|').Append(ShipName(p)).Append('|').Append(p.connected==0?-1:(long)(time-p.parked))
+                    .Append('|').Append(p.owner==0?-1:(long)(time-p.booked));
             }
             Answer(msg.Source,data.ToString());return;
         }
@@ -230,13 +238,20 @@ void Handle(MyIGCMessage msg) {
         if(ok) {
             p.last=time;
             if(!same) {
-                p.owner=msg.Source; p.ship=ship; p.session=f[3];
+                p.booked=time; p.owner=msg.Source; p.ship=ship; p.session=f[3];
                 reserved[id]=p; Save();
             }
         }
         Reply(msg.Source,ok?(renewal?"HELD":"OK"):"BUSY",id,f[3],b);
         return;
     }
+}
+string ShipName(Port p){
+    var block=p.connected!=0?p.block.OtherConnector as IMyTerminalBlock:
+        p.owner!=0?GridTerminalSystem.GetBlockWithId(p.ship):null;
+    string known;
+    if(block==null)return p.owner==0?"—":shipNames.TryGetValue(p.ship,out known)?known:"Разъём "+p.ship;
+    return block.CubeGrid.CustomName.Replace('|',' ').Replace('\n',' ').Replace('\r',' ');
 }
 string Name(Port p) { return p.block.CustomName.Substring(Math.Min(PadPrefix.Length,p.block.CustomName.Length)); }
 string Status(Port p) {
@@ -285,6 +300,13 @@ public void Main(string argument,UpdateType source) {
     if(scan>=4 || cmd=="REFRESH") Scan();
     if(cmd=="NEXT") page++;
     if(cmd=="PREV") page--;
+    // Смена корабля начинает новый отсчёт даже на той же площадке.
+    foreach(var port in pads){
+        var other=port.block.OtherConnector;
+        long id=Occupied(port)&&other!=null?other.EntityId:0;
+        if(id!=0)shipNames[id]=other.CubeGrid.CustomName.Replace('|',' ').Replace('\n',' ').Replace('\r',' ');
+        if(port.connected!=id){port.connected=id;port.parked=time;}
+    }
     Receive();
     if(cmd.StartsWith("RELEASE ")) Release(cmd.Substring(8).Trim());
     if(display>=0.5 || cmd!="") { display=0; Report(); }

@@ -1,11 +1,15 @@
 /*
- * [KBI] KOTBUZ INDUSTRIES | Navigation v1.1.0
+ * [KBI] KOTBUZ INDUSTRIES | Navigation v1.2.0
+ * 1.2.0 — CHECK, PAUSE, RESUME и HOLD. AutoDock 2.2 и Mining Dashboard 1.3.
+ * 1.1.1 — очередь повторов, сохранение конфликтов, проверка отката.
+ * Нужен Navigation Server 1.1.1. Команды CONFLICTS, KEEP N, DROP N,
+ * REVIEW, ACCEPT версия. Инструкция в KBI_Navigation.md.
  * 1.1.0 — сенсорная страница 7 в Mining Dashboard 1.2.0 по KBI.NAV.UI.1.
  * В его [KBI.Mining] задай Screens=2,3|7|1,4,5 и NavScreen=1.
  * Отдельный [KBI] Nav LCD необязателен. Touch=true действует на оба экрана.
  * 1.0.0 — каталог, обмен с базой, поиск руды и планетарный перелёт.
  * Установка и испытания — KBI_Navigation.md. ПБ [KBI] Navigation,
- * [KBI] AutoDock 2.1, [KBI] Pilot, [KBI] Nav LCD. Группы камер на своей сетке:
+ * [KBI] AutoDock 2.2, [KBI] Pilot, [KBI] Nav LCD. Группы камер на своей сетке:
  * [KBI] Cameras Down и [KBI] Cameras Front. После настройки запусти REFRESH.
  * Моды необязательны. Revisited нужен для SCAN, TouchScreenAPI для нажатий,
  * Programmable Block DebugAPI только для рисунков в одиночной игре.
@@ -32,10 +36,42 @@ ShowTerrain=true
 ShowObstacles=true
 ShowBraking=true
 ShowArrivalZone=true
+
+[KBI.Preflight]
+BatteryWarning=25
+HydrogenWarning=25
+LiftMargin=20
+CheckDisplayTime=3
+ServerWarning=true
+
+[KBI.Hold]
+PositionTolerance=0.25
+HeightTolerance=0.20
+CorrectionSpeed=2
+MaxDeviation=15
+
+[KBI.Keyboard]
+Enabled=true
+Modifier=alt
+Pause=p
+Hold=h
+Check=c
+Home=r
+Abort=x
+
+[ControlModuleMod]
+Input=alt p h c r x
+Check=0
+State=1
+Hold=0
+Repeat=0.03
+Release=0
+InMenus=false
+Run=true
 ";
 
 // Пакет не зависит от регионального разделителя дробей. Позиция в миллиметрах.
-const string Bus="KBI.NAV.1",VersionNo="1.1.0";
+const string Bus="KBI.NAV.1",VersionNo="1.2.0";
 string network,notice="Готово";
 double clock;
 class Pin {
@@ -91,8 +127,12 @@ void Rebuild(){
 }
 public void Save(){
     var b=new StringBuilder();
-    b.Append(network).Append("|").Append(cursor).Append("|").Append(selected).Append("|").Append(stage==0?"0":"1").Append('\n');
+    b.Append(network).Append("|").Append(cursor).Append("|").Append(selected).Append("|").Append(stage==0||stage==7?"0":"1")
+        .Append("|").Append(peer).Append("|").Append(reviewing?"1":"0").Append("|").Append(headVersion).Append('\n');
+    // Снимок цели независим от курсора списка и обновлений каталога.
+    if(route!="")b.Append("R|"+route+"|"+destination+"|"+new Pin{pos=target}.Wire().Split('|')[6]+"|"+session+"\n");
     foreach(var p in pins.Values)b.Append(p.pending?"1|":"0|").Append(p.Wire()).Append('\n');
+    foreach(var p in conflicts)b.Append("C|").Append(p.Wire()).Append('\n');
     Storage=b.ToString();
 }
 bool Restore(){
@@ -100,8 +140,17 @@ bool Restore(){
     var lines=Storage.Split('\n');var head=lines[0].Split('|');
     Require(head[0]==network || lines.Length<=2,"Другая сеть в Storage. Верни NetworkName");
     cursor=head[0]==network?long.Parse(head[1]):0;selected=head[2];
+    if(head.Length>=7&&head[0]==network){
+        peer=long.Parse(head[4]);headVersion=long.Parse(head[6]);
+        if(head[5]=="1")BeginReview();
+    }
     for(int i=1;i<lines.Length;i++)if(lines[i]!=""){
-        var a=lines[i].Split('|');var p=Parse(a,1);p.pending=a[0]=="1";pins[p.id]=p;
+        var a=lines[i].Split('|');
+        if(a[0]=="R"){route=a[1];destination=a[2];target=Unpack(a[3]);session=a[4];notice="Пауза / RESUME";continue;}
+        var p=Parse(a,1);
+        if(a[0]=="C"){conflicts.Add(p);continue;}
+        p.pending=a[0]=="1";pins[p.id]=p;
+        if(!reviewing)headVersion=Math.Max(headVersion,p.rev);
     }
     Rebuild();return head[3]=="1";
 }
@@ -110,7 +159,7 @@ public Program(){
     if(string.IsNullOrWhiteSpace(Me.CustomData))Me.CustomData=Defaults;
     Settings();bool interrupted=Restore();
     Discover();
-    if(interrupted){Release();notice="Полёт прерван при загрузке";Save();}
+    if(interrupted){if(session!="")Ask("STOP");Release();notice="Полёт прерван при загрузке";Save();}
 }
 double Num(MyIni ini,string key,double def,double min,double max){
     double x=ini.Get("KBI.Navigation",key).ToDouble(def);
@@ -118,10 +167,18 @@ double Num(MyIni ini,string key,double def,double min,double max){
 }
 void Settings(){
     var ini=new MyIni();Require(ini.TryParse(Me.CustomData),"Проверь Custom Data");
+    var template=new MyIni();template.TryParse(Defaults);
+    var fields=new List<MyIniKey>();template.GetKeys(fields);
+    bool changed=false;
+    foreach(var key in fields)if(key.Section!="KBI.Navigation"&&key.Section!="KBI.Debug"&&!ini.ContainsKey(key)){
+        ini.Set(key,template.Get(key).ToString());changed=true;
+    }
+    if(changed)Me.CustomData=ini.ToString();
+    Config(ini);
     string n=Network(ini);Require(network==null||network==n,"Верни NetworkName");network=n;
     string s="KBI.Navigation";
     home=ini.Get(s,"Home").ToString("HOME").Trim().ToUpperInvariant();
-    Require(home!=""&&home!="-"&&!home.Contains(" "),"Проверь Home");
+    Require(Valid(home)&&home!=""&&home!="-"&&!home.Contains(" "),"Проверь Home");
     gps=ini.Get(s,"GPS").ToString().Trim();touch=ini.Get(s,"Touch").ToBoolean(true);
     cruise=Num(ini,"CruiseAltitude",150,35,500);
     clearance=Num(ini,"ArrivalClearance",20,8,cruise-10);
@@ -137,42 +194,176 @@ void AddPin(string name,string kind,Vector3D pos){
     var p=new Pin{id=id,owner=Me.EntityId,name=name,kind=kind,pos=pos};
     pins.Add(id,p);selected=id;filter="Все";Rebuild();notice="Личная метка сохранена";
 }
-// Только явная публикация переводит личную метку в общую.
-// Курсор списка двигает только ROW, иначе ACK мог бы пропустить чужую правку.
+// Один запрос в полёте. Запоздалый ответ не должен подтвердить другую правку.
+List<Pin> conflicts=new List<Pin>();
+Dictionary<string,Pin> preview=new Dictionary<string,Pin>();
+long peer,previewCursor,headVersion,token=DateTime.UtcNow.Ticks;
+bool reviewing,ready,accepting,caughtUp;
+string expected="",outgoing="",previous="";
+double deadline,reportUntil;
+string syncReport="";
+long inspected=-1;
+void ReportSync(string text){
+    syncReport=text;reportUntil=clock+30;paint=0;
+}
+int failures;
+string SyncInfo(){
+    if(reviewing)return ready?(inspected==previewCursor?"Подтверди: ACCEPT "+previewCursor:"Сравни каталог: REVIEW"):"Проверка базы: "+previewCursor+"/"+headVersion;
+    if(conflicts.Count>0)return "Конфликты: "+conflicts.Count+" / CONFLICTS";
+    return "";
+}
+string ScreenNotice(){string info=SyncInfo();return ViewMode()=="M"&&info!=""?info:notice;}
+void BeginReview(){
+    reviewing=true;ready=accepting=caughtUp=false;inspected=-1;reportUntil=0;
+    preview.Clear();previewCursor=0;syncAt=0;
+}
+void Archive(Pin p){
+    p.pending=false;conflicts.Add(p);notice="Правка сохранена отдельно";
+}
+bool SameEdit(Pin local,Pin remote,string original){
+    return local.owner==remote.owner&&local.removed==remote.removed&&local.kind==remote.kind&&
+        (local.name==original||local.name==remote.name||local.removed)&&
+        (local.pos-remote.pos).Length()<.001;
+}
+void CommitPreview(){
+    // Личные метки сохраняются. Непереданные изменения требуют решения пилота.
+    foreach(var p in pins.Values){
+        if(p.rev==0&&!p.pending&&!preview.ContainsKey(p.id))preview.Add(p.id,p);
+        else if(p.pending||p.rev==0)Archive(p);
+    }
+    pins=preview;preview=new Dictionary<string,Pin>();
+    cursor=previewCursor;reviewing=accepting=ready=false;reportUntil=0;Rebuild();notice="Каталог заменён";
+}
 void Receive(MyIGCMessage msg){
     if(!(msg.Data is string))return;
-    var a=((string)msg.Data).Split('|');
-    if(msg.Tag==Bridge){if(stage!=0 && dock!=null && msg.Source==dock.EntityId)BridgeReply(a);return;}
-    if(msg.Tag!=Bus||a.Length<3||a[0]!=network)return;
-    if(server!=0&&server!=msg.Source&&clock-lastSeen<12)return;
-    server=msg.Source;lastSeen=clock;
-    if(a[1]=="END"){syncAt=clock+5;return;}
-    if(a[1]=="MISS"){notice="Версия отсутствует на базе";return;}
-    if(a[1]!="ROW"&&a[1]!="ACK")return;
-    Pin p=Parse(a,2),old;
-    if(a[1]=="ROW"){cursor=Math.Max(cursor,p.rev);syncAt=0;}
-    if(pins.TryGetValue(p.id,out old)){
-        if(old.rev>=p.rev)return;
-        if(old.pending){
-            notice=old.name==p.name&&old.removed==p.removed?"Синхронизировано":"Конфликт. Принята версия базы";
-            sendAt=0;
-        }
+    if(msg.Tag==Bridge){
+        if(stage!=0&&dock!=null&&msg.Source==dock.EntityId)BridgeReply(((string)msg.Data).Split('|'));
+        return;
     }
-    pins[p.id]=p;Rebuild();
+    if(msg.Tag!=Bus||expected==""||clock>deadline)return;
+    var lines=((string)msg.Data).Split('\n');var a=lines[0].Split('|');
+    if(a.Length<4||a[0]!=network||a[2]!=expected||(server!=0&&server!=msg.Source))return;
+    bool pull=outgoing=="";
+    if(pull && a[1]!="DATA")return;
+    if(!pull && a[1]!="AGAIN"&&a[1]!="SAVED"&&a[1]!="CONFLICT"&&a[1]!="MISS")return;
+    if(a[1]=="DATA"||a[1]=="AGAIN"){
+        long top=long.Parse(a[3]);Require(top>=0,"Версия базы");
+        bool replaced=peer!=0&&peer!=msg.Source;
+        if(replaced||(!reviewing&&top<Math.Max(cursor,headVersion))||
+            (reviewing&&(top<headVersion||top<previewCursor))){
+            BeginReview();
+        }else if(pull){
+            long at=reviewing?previewCursor:cursor;
+            var batch=new List<Pin>();
+            for(int i=1;i<lines.Length;i++){
+                var f=lines[i].Split('|');Pin p=Parse(f,1);
+                Require(p.rev>at&&p.rev<=top,"Порядок версий");
+                at=p.rev;batch.Add(p);
+            }
+            Require(at==top||batch.Count>0,"Неполный ответ");
+            if(reviewing){
+                if(top!=headVersion){accepting=false;inspected=-1;reportUntil=0;}
+                foreach(var p in batch)preview[p.id]=p;
+                previewCursor=at;ready=at==top;
+                if(accepting&&ready&&stage==0)CommitPreview();
+                accepting=false;
+            }else{
+                int i=0;
+                foreach(var p in batch){
+                    Pin old;i++;
+                    if(pins.TryGetValue(p.id,out old)){
+                        if(old.rev>=p.rev)continue;
+                        if(old.pending&&!SameEdit(old,p,lines[i].Split('|')[0]))Archive(old);
+                    }
+                    pins[p.id]=p;
+                }
+                cursor=at;if(batch.Count>0)Rebuild();
+            }
+            caughtUp=at==top;syncAt=caughtUp?clock+5:0;
+        }else{caughtUp=false;syncAt=0;}
+        headVersion=top;
+    }else{
+        Pin local;
+        Require(pins.TryGetValue(outgoing,out local)&&local.pending,"Неизвестная правка");
+        if(a[1]=="MISS"){
+            Require(a[3]==outgoing,"Неверный ID");
+            Archive(local);pins.Remove(outgoing);
+        }else{
+            Pin p=Parse(a,3);Require(p.id==outgoing&&p.owner==local.owner,"Неверный ответ");
+            if(a[1]=="CONFLICT")Archive(local);
+            else{
+                Require(p.rev==cursor+1,"Пропуск версии");
+                cursor=headVersion=p.rev;notice="Синхронизировано";
+            }
+            pins[p.id]=p;
+        }
+        Rebuild();sendAt=clock+.2;
+    }
+    peer=server=msg.Source;lastSeen=clock;failures=0;expected="";
 }
 void Sync(){
-    if(clock-lastSeen>12)server=0;
-    if(clock>=syncAt){
-        string data=network+"|GET|"+cursor;
-        if(server==0)IGC.SendBroadcastMessage(Bus,data,TransmissionDistance.AntennaRelay);
-        else IGC.SendUnicastMessage(server,Bus,data);
-        syncAt=clock+3;
+    if(expected!=""){
+        if(clock<deadline)return;
+        expected="";accepting=false;caughtUp=false;
+        failures=Math.Min(4,failures+1);syncAt=clock+Math.Pow(2,failures-1);
     }
-    if(server==0 || clock<sendAt)return;
-    sendAt=clock+1;
-    foreach(var p in pins.Values)if(p.pending){
-        IGC.SendUnicastMessage(server,Bus,network+"|PUT|"+p.Wire());sendAt=clock+3;break;
+    if(clock-lastSeen>12){server=0;caughtUp=false;}
+    bool pull=clock>=syncAt;
+    Pin item=null;
+    if(!pull){
+        if(!caughtUp||reviewing||server==0||clock<sendAt)return;
+        sendAt=clock+1;
+        // Выбор по кругу не позволяет одной записи занять все повторы.
+        foreach(var p in pins.Values)if(p.pending){
+            if(p.owner!=Me.EntityId){Archive(Parse(p.Wire().Split('|'),0));p.pending=false;continue;}
+            bool next=string.CompareOrdinal(p.id,previous)>0;
+            bool current=item!=null&&string.CompareOrdinal(item.id,previous)>0;
+            if(item==null||(next&&!current)||(next==current&&string.CompareOrdinal(p.id,item.id)<0))item=p;
+        }
+        if(item==null)return;
     }
+    expected=(++token).ToString();deadline=clock+3;
+    outgoing=pull?"":item.id;
+    if(!pull)previous=outgoing;
+    string data=network+"|"+(pull?"PULL|"+expected+"|"+(reviewing?previewCursor:cursor):
+        "PUSH|"+expected+"|"+cursor+"|"+item.Wire());
+    if(server==0)IGC.SendBroadcastMessage(Bus,data,TransmissionDistance.AntennaRelay);
+    else IGC.SendUnicastMessage(server,Bus,data);
+}
+void SyncCommand(string cmd,string arg){
+    if(cmd=="REVIEW"){
+        Require(reviewing&&ready,"Дождись загрузки для сравнения");
+        int added=0,changed=0,lost=0;
+        foreach(var p in preview.Values)if(!p.removed){
+            Pin old;
+            if(!pins.TryGetValue(p.id,out old)||old.removed)added++;
+            else if(old.name!=p.name||old.kind!=p.kind||old.pos!=p.pos)changed++;
+        }
+        foreach(var p in pins.Values)if(p.rev>0&&!p.removed){
+            Pin other;if(!preview.TryGetValue(p.id,out other)||other.removed)lost++;
+        }
+        notice="Новых "+added+", изменено "+changed+", исчезнет "+lost;
+        inspected=previewCursor;
+        ReportSync(notice+"\nДля замены: ACCEPT "+previewCursor);return;
+    }
+    if(cmd=="ACCEPT"){
+        Require(reviewing&&ready&&inspected==previewCursor&&arg==previewCursor.ToString()&&server!=0,"Сначала REVIEW, затем ACCEPT версия");
+        // Сверяем версию ещё раз до замены.
+        expected="";accepting=true;syncAt=0;return;
+    }
+    if(cmd=="CONFLICTS"){
+        int start=1;
+        if(arg!="")Require(int.TryParse(arg,out start)&&start>0&&start<=conflicts.Count,"Укажи номер конфликта");
+        var report=new StringBuilder("Конфликтов "+conflicts.Count);
+        for(int i=start-1;i<Math.Min(conflicts.Count,start-1+6);i++){
+            var p=conflicts[i];report.Append("\n"+(i+1)+" "+(p.removed?"Удаление ":"Правка ")+p.name+" / "+p.kind+" / "+p.id);
+        }
+        ReportSync(report.ToString());return;
+    }
+    int n;Require(int.TryParse(arg,out n)&&n>=1&&n<=conflicts.Count,"Проверь номер в CONFLICTS");
+    var copy=conflicts[n-1];
+    if(cmd=="KEEP")AddPin(copy.name,copy.kind,copy.pos);
+    conflicts.RemoveAt(n-1);reportUntil=0;notice=cmd=="KEEP"?"Создана личная копия":"Правка отклонена";
 }
 string request="",ore="";
 double scanUntil;
@@ -210,11 +401,27 @@ void Command(string raw){
     raw=raw.Trim();if(raw=="")return;
     int k=raw.IndexOf(' ');string cmd=(k<0?raw:raw.Substring(0,k)).ToUpperInvariant();
     string arg=k<0?"":raw.Substring(k+1).Trim();
-    if(cmd=="ABORT"){if(stage!=0)Stop("Ручное управление");else if(dock!=null)dock.TryRun("ABORT");return;}
-    if(stage!=0){notice="Сначала ABORT";return;}
+    if(cmd=="ABORT"){route="";reportEnd=0;notice="Маршрут отменён";if(stage!=0)Stop("Ручное управление");else if(dock!=null)dock.TryRun("ABORT");return;}
+    if(cmd=="PAUSE"||cmd=="HOLD"&&stage!=0){
+        if(stage==4||stage==5&&cmd=="HOLD")return;
+        reportEnd=0;
+        if(stage==2||stage==6||stage==5){
+            stage=cmd=="PAUSE"||stage==6?4:5;state="Торможение";brakeAt=clock;
+        }else if(stage!=0)Stop("Пауза");
+        return;
+    }
+    if(stage!=0){notice="Сначала PAUSE";return;}
+    chooseOre=false;
+    if(cmd=="CHECK"){Begin(false,false,false,true);return;}
+    if(cmd=="RESUME"){Require(route!="","Нет маршрута");Begin(route=="HOME",true);return;}
+    if(cmd=="HOLD"){Begin(false,false,true);return;}
+    if((cmd=="GO"||cmd=="HOME")&&route!=""){notice="Сначала RESUME или ABORT";return;}
     var p=Selected();
     if(cmd=="REFRESH"){Settings();Discover();notice="Обновлено";return;}
-    if(cmd=="SYNC"){syncAt=sendAt=0;return;}
+    if(cmd=="SYNC"){syncAt=sendAt=0;failures=0;return;}
+    if(cmd=="CONFLICTS"||cmd=="KEEP"||cmd=="DROP"||cmd=="REVIEW"||cmd=="ACCEPT"){
+        SyncCommand(cmd,arg);return;
+    }
     if(cmd=="ADD"){AddPin(arg==""?"Точка "+(pins.Count+1):arg,"Метка",Me.GetPosition());return;}
     if(cmd=="SCAN"){ScanOre(arg==""?"Iron":arg);return;}
     if(cmd=="IMPORT"){
@@ -277,43 +484,146 @@ void Release(){
 }
 bool Ask(string action){
     return dock!=null&&Local(dock)&&dock.IsWorking&&dock.TryRun("NAV "+action+" "+session+
-        (action=="START"?" "+(returning?home:"-"):""));
+        (action=="START"?" "+(holding?"~":returning?destination:"-")+" "+lift:""));
 }
 void Stop(string reason){
     if(owned)Release();
-    if(stage!=0)try{Ask("STOP");}catch{reason+=" / проверь AutoDock";}
-    stage=0;state="Ожидание";notice=reason;session="";manual=0;
+    if(stage!=0&&stage!=7)try{Ask("STOP");}catch{reason+=" / проверь AutoDock";}
+    stage=0;state="Ожидание";notice=reason;manual=0;holding=false;nextView=paint=0;
     Runtime.UpdateFrequency=UpdateFrequency.Update10;
 }
-void Begin(bool back){
-    Settings();Discover();
-    Require(seat!=null&&seat.IsWorking&&seat.ControlThrusters,"Проверь [KBI] Pilot");
-    Require(dock!=null&&dock.IsWorking,"Нужен AutoDock 2.1");
-    Require(seat.GetNaturalGravity().Length()>.1,"Только планета");
-    Require(seat.GetShipSpeed()<1,"Сначала остановись");
-    Require(down.Any(c=>c.IsWorking&&Vector3D.Dot(c.WorldMatrix.Forward,seat.WorldMatrix.Down)>.99)
-        &&front.Any(c=>c.IsWorking&&Vector3D.Dot(c.WorldMatrix.Forward,seat.WorldMatrix.Forward)>.99),"Проверь камеры Down и Front");
-    returning=back;baseKnown=!back;
-    if(!back){var p=Selected();target=p.pos;destination=p.name;}else destination=home;
-    speed=height=routeDistance=0;
+// Этапы 4 и 5 тормозят перед паузой и удержанием, 6 удерживает, 7 ждёт CHECK.
+string route="";
+bool holding,serverWarn,keysOn;
+int lift,previousMask;
+double xyTol,zTol,correction,drift,brakeAt,batWarn,hWarn,reportTime,reportEnd;
+Vector3D anchor;
+string[] report={"","","","","",""},keyNames={"Modifier","Pause","Hold","Check","Home","Abort"},bindings=new string[6];
+double Setting(MyIni ini,string section,string key,double low,double high){
+    double v=ini.Get("KBI."+section,key).ToDouble(double.NaN);
+    Require(v>=low&&v<=high,"Проверь "+key);return v;
+}
+void Config(MyIni ini){
+    batWarn=Setting(ini,"Preflight","BatteryWarning",0,100);
+    hWarn=Setting(ini,"Preflight","HydrogenWarning",0,100);
+    lift=(int)Math.Ceiling(Setting(ini,"Preflight","LiftMargin",5,100));
+    reportTime=Setting(ini,"Preflight","CheckDisplayTime",1,60);
+    serverWarn=ini.Get("KBI.Preflight","ServerWarning").ToBoolean(true);
+    xyTol=Setting(ini,"Hold","PositionTolerance",.05,5);
+    zTol=Setting(ini,"Hold","HeightTolerance",.05,5);
+    correction=Setting(ini,"Hold","CorrectionSpeed",.1,5);
+    drift=Setting(ini,"Hold","MaxDeviation",6,100);
+    keysOn=ini.Get("KBI.Keyboard","Enabled").ToBoolean(true);
+    for(int i=0;i<6;i++)bindings[i]=ini.Get("KBI.Keyboard",keyNames[i]).ToString().Trim().ToLowerInvariant();
+}
+string Keyboard(){
+    int mask=0;
+    try{
+        if(keysOn&&seat!=null&&seat.IsUnderControl){
+            var prop=Me.GetProperty("ControlModule.Inputs");
+            var typed=prop==null?null:prop.As<IReadOnlyDictionary<string,object>>();
+            var values=typed==null?null:typed.GetValue(Me);
+            if(values!=null)for(int i=0;i<6;i++)if(values.ContainsKey(bindings[i]))mask|=1<<i;
+        }
+    }catch{mask=0;}
+    int edge=mask&~previousMask;previousMask=mask;
+    if((mask&1)==0)return "";
+    if((edge&32)!=0)return "ABORT";
+    if((edge&2)!=0)return stage==0?"RESUME":"PAUSE";
+    if((edge&4)!=0)return "HOLD";
+    if((edge&8)!=0)return "CHECK";
+    return (edge&16)!=0?"HOME":"";
+}
+string Resource(double value,double total,double warning){
+    if(total<=0)return "—";
+    double pct=value*100/total;
+    return (pct<warning?"! ":"")+pct.ToString("0")+"%";
+}
+void Inspect(bool hold){
+    for(int i=0;i<6;i++)report[i]="";
+    reportEnd=clock+reportTime;nextView=paint=0;
+    var batteries=new List<IMyBatteryBlock>();var tanks=new List<IMyGasTank>();
+    GridTerminalSystem.GetBlocksOfType<IMyBatteryBlock>(batteries,b=>Local(b));
+    GridTerminalSystem.GetBlocksOfType<IMyGasTank>(tanks,b=>Local(b)&&b.BlockDefinition.SubtypeName.ToLowerInvariant().Contains("hydrogen"));
+    report[4]="АКБ "+Resource(batteries.Sum(b=>(double)b.CurrentStoredPower),batteries.Sum(b=>(double)b.MaxStoredPower),batWarn)+
+        "   H2 "+Resource(tanks.Sum(b=>b.FilledRatio*b.Capacity),tanks.Sum(b=>(double)b.Capacity),hWarn);
+    report[5]="AutoDock ? / "+(server==0?(serverWarn?"! автономно":"автономно"):"сервер ОК");
+    Require(seat!=null&&seat.CanControlShip&&seat.IsWorking&&seat.ControlThrusters,"Проверь [KBI] Pilot");
+    Require(dock!=null&&dock.IsWorking,"Нужен AutoDock 2.2");
+    gravity=seat.GetNaturalGravity();Require(gravity.Length()>.1,"Только планета");
+    Require(Vector3D.Dot(-Vector3D.Normalize(gravity),seat.WorldMatrix.Up)>.965,"Выровняй корабль");
+    Require(hold||seat.GetShipSpeed()<1,"Сначала остановись");
+    bool parked=plugs.Any(p=>p.Status==MyShipConnectorStatus.Connected);
+    Require(!hold||!parked,"HOLD только в полёте");
+    Require(!parked||plugs.Count(p=>p.Status==MyShipConnectorStatus.Connected)==1,"Несколько соединений");
+    Require(parked||!feet.Any(f=>f.IsLocked),"Опоры заблокированы");
+    Require(!remotes.Any(r=>r.IsAutoPilotEnabled),"Отключи автопилот ДУ");
+    int d=down.Count(c=>c.IsWorking&&Vector3D.Dot(c.WorldMatrix.Forward,seat.WorldMatrix.Down)>.99);
+    int fwd=front.Count(c=>c.IsWorking&&Vector3D.Dot(c.WorldMatrix.Forward,seat.WorldMatrix.Forward)>.99);
+    int g=gyros.Count(b=>b.GyroPower>0&&(parked?b.IsFunctional:b.IsWorking));
+    report[0]="Пилот ОК / гироскопы "+g;
+    report[1]="Камеры вниз "+d+" / вперёд "+fwd;
+    Require(d>0&&fwd>0,"Проверь камеры Down и Front");
+    Require(g>0,"Нет гироскопа");
+    // У пристыкованного корабля проверка под нагрузкой доступна после WAKE.
+    if(parked){
+        report[2]="Стоянка / опоры "+feet.Count(b=>b.IsLocked);
+        report[3]="Тяга после запуска до отцепки";
+        Require(jets.Where(t=>t.IsFunctional).Select(t=>t.Orientation.Forward).Distinct().Count()==6,"Нет тяги по шести осям");
+    }else{
+        DriveCheck();
+        double a=thrust[4]/mass-gravity.Length();
+        report[2]="Масса "+mass.ToString("0")+" кг / 6 осей";
+        report[3]="Запас "+(100*a/gravity.Length()).ToString("0")+"% / "+a.ToString("0.0")+" м/с²";
+    }
+}
+void Begin(bool back,bool resume=false,bool hold=false,bool check=false){
+    Settings();Discover();Inspect(hold);
+    if(!check)Require(request=="","Дождись результата поиска");
     session=DateTime.UtcNow.Ticks.ToString();lastAck=clock;pingAt=clock+.5;
-    state="Запрос AutoDock";notice=destination;
+    if(check){
+        Require(Ask("CHECK"),"Нет ответа AutoDock");stage=7;notice="Проверка AutoDock";return;
+    }
+    returning=back;baseKnown=!back;holding=hold;
+    if(!hold){
+        if(!back){
+            Pin p;Require(pins.TryGetValue(resume?route:selected,out p)&&!p.removed,"Цель удалена / ABORT");
+            Require(!resume||(target-p.pos).Length()<.002,"Цель изменена / ABORT");
+            route=p.id;target=p.pos;destination=p.name;
+        }else if(!resume){route="HOME";destination=home;}
+    }
+    speed=height=routeDistance=0;
+    state="Запрос AutoDock";notice=hold?"Удержание":destination;
     Require(Ask("START"),"AutoDock не принял запрос");
     stage=1;Runtime.UpdateFrequency=UpdateFrequency.Update1;
 }
 void BridgeReply(string[] a){
     if(a.Length<2||a[0]!=session)return;
     lastAck=clock;
+    report[5]=report[5].Replace("AutoDock ?","AutoDock ОК");
+    if(stage==7){
+        Require(a[1]=="CHECK"&&a.Length>=3,"Проверь AutoDock 2.2");
+        if(a[2]=="OK"&&a.Length>3&&a[3]!="0")report[2]+=" / "+a[3]+" кг";
+        if(a[2]!="OK")report[5]="Ошибка AutoDock";
+        stage=0;reportEnd=clock+reportTime;notice=a[2]=="OK"?"Проверка выполнена":a[2];return;
+    }
+    if(a[1]=="DONE"||a[1]=="CANCEL"){
+        route="";stage=0;Stop(a[1]=="DONE"?"Стыковка завершена":"Отмена");return;
+    }
     if(a[1]=="STOP"){
         // AutoDock уже отозвал управление. Не отправляем ему встречный STOP.
         stage=0;Stop(a.Length>2?a[2]:"Остановка AutoDock");return;
     }
+    if(a[1]=="LIFT"&&a.Length==5){
+        report[2]="Масса "+a[2]+" кг / 6 осей";
+        report[3]="Запас "+a[3]+"% / "+a[4]+" м/с²";return;
+    }
     if(a[1]=="WAIT"){state="Автовзлёт";return;}
     if(a[1]=="BASE"){target=Unpack(a[2]);homeRange=double.Parse(a[3]);baseKnown=true;}
-    if(a[1]=="LAND"&&stage==3){stage=0;notice="Посадка под управлением AutoDock";state="Управляет AutoDock";Runtime.UpdateFrequency=UpdateFrequency.Update10;}
+    if(a[1]=="LAND"&&stage==3)state="Посадка AutoDock";
     if(a[1]=="FLY"&&stage==1){
         Require(baseKnown,"Нет координат базы");
-        owned=true;stage=2;state="Проверка маршрута";manual=0;
+        owned=true;stage=holding?5:2;brakeAt=clock;state="Проверка маршрута";manual=0;
         Dimensions();ResetScans();course=seat.WorldMatrix.Forward;
     }
 }
@@ -342,7 +652,7 @@ void DriveCheck(){
     mass=seat.CalculateShipMass().PhysicalMass;Require(mass>0,"Нет массы");
     foreach(var t in jets)if(t.IsWorking&&Local(t))
         for(int i=0;i<6;i++)if(Vector3D.Dot(t.WorldMatrix.Backward,axes[i])>.999){thrust[i]+=t.MaxEffectiveThrust;break;}
-    for(int i=0;i<6;i++)Require(thrust[i]/mass>Math.Max(0,-Vector3D.Dot(gravity,axes[i]))*1.15+.2,"Мало тяги для полёта");
+    for(int i=0;i<6;i++)Require(thrust[i]/mass>Math.Max(0,-Vector3D.Dot(gravity,axes[i]))*(1+lift/100.0)+.15,"Мало тяги для полёта");
 }
 double Accel(Vector3D unit){
     double a=1e6;
@@ -486,7 +796,7 @@ void Travel(){
         Require(Ask("LAND"),"Не удалось передать посадку");return;
     }
     if(surveyNow && near && Math.Abs(height-clearance)<.6 && speed<.35){
-        Stop("Прибытие. Ручное управление");return;
+        route="";Stop("Прибытие. Ручное управление");return;
     }
     double wanted=surveyNow?clearance:cruise;
     if(surveyNow && (Flat(seat.GetShipVelocities().LinearVelocity).Length()>.5 || yaw>.1)){
@@ -529,12 +839,40 @@ void Travel(){
 void Control(){
     if(stage==0)return;
     Require(clock-lastAck<2.2,"Нет ответа AutoDock");
+    if(stage==7)return;
     if(clock>=pingAt){Require(Ask("PING"),"Связь с AutoDock");pingAt=clock+.5;}
-    if(stage!=2)return;
+    if(stage!=2&&stage!=4&&stage!=5&&stage!=6)return;
     Require(dt<1,"Задержка управления");
     manual=seat.IsUnderControl&&seat.MoveIndicator.LengthSquared()>.04?manual+Math.Min(.1,dt):0;
     if(manual>=.4){Stop("Ручное управление");return;}
-    Travel();
+    if(stage==2)Travel();else Stabilize();
+}
+// Точка фиксируется после торможения, чтобы не тянуть корабль обратно.
+void Stabilize(){
+    Require(seat.IsWorking&&Local(seat)&&seat.ControlThrusters,"Проверь Pilot");
+    Require(!plugs.Any(p=>p.Status==MyShipConnectorStatus.Connected)&&!feet.Any(f=>f.IsLocked),"Корабль закреплён");
+    Require(!remotes.Any(r=>r.IsAutoPilotEnabled),"Автопилот ДУ");
+    gravity=seat.GetNaturalGravity();Require(gravity.Length()>.1,"Потеря гравитации");
+    up=-Vector3D.Normalize(gravity);origin=seat.GetPosition();speed=seat.GetShipSpeed();
+    Require(Vector3D.Dot(up,seat.WorldMatrix.Up)>.965,"Выровняй корабль");
+    DriveCheck();
+    if(stage!=6){
+        state="Торможение";course=Vector3D.Normalize(Flat(seat.WorldMatrix.Forward));
+        Turn();Drive(Vector3D.Zero);
+        if(speed>.12){Require(clock-brakeAt<60,"Таймаут торможения");return;}
+        if(stage==4){Stop("Пауза / ручное управление");return;}
+        anchor=seat.CenterOfMass;ResetScans();stage=6;
+    }
+    state="Удержание";course=Vector3D.Normalize(Flat(course));Turn();
+    var delta=anchor-seat.CenterOfMass;routeDistance=delta.Length();
+    Require(routeDistance<=drift,"Снос за пределы HOLD");
+    bool fresh=Ground(Vector3D.Cross(course,up),false);
+    Require(clock-noGround<5,"Нет обзора снизу");
+    if(!fresh){Drive(Vector3D.Zero);return;}
+    Require(height>0,"Нет зазора под корпусом");
+    var horizontal=Flat(delta);double dz=Vector3D.Dot(delta,up);
+    var v=(horizontal.Length()>xyTol?horizontal:Vector3D.Zero)+up*(Math.Abs(dz)>zTol?Math.Max(dz,-height*.5):0);
+    Drive(v*Math.Min(.8,correction/Math.Max(.001,v.Length())));
 }
 
 
@@ -626,9 +964,11 @@ string Click(){
     // На второй панели могли уже выбрать другую цель или сменить меню.
     // Видимую кнопку остановки обрабатываем даже при запоздалом кадре.
     if(shownMode!="O" && xy.X>=340 && xy.Y>=458)return "ABORT";
-    if(shownMode!=ViewMode() || shownTarget!=selected){
+    if(shownMode!=ViewMode() || shownTarget!=ScreenKey()){
         notice="Экран обновлён. Повтори";return "";
     }
+    if(shownMode=="M"&&xy.Y>=40&&xy.Y<78)return xy.X<255?"HOLD":"CHECK";
+    if(shownMode!="O"&&shownMode!="M")return xy.Y<350?"":FlightAction((int)((xy.Y-350)/54)*3+(int)(xy.X/170));
     if(chooseOre){
         chooseOre=false;
         int n=(int)((xy.Y-70)/70)*2+(int)(xy.X/255);
@@ -651,8 +991,13 @@ void Display(){
         "\n"+(Selected()==null?"Нет цели":Selected().name)+" / "+menu.Count+
         "\n"+(handle==null?"Внешний сенсор не подключён":"Внешний сенсор активен")+
         (viewerUntil>clock?" / Mining Dashboard":""));
+    Echo("Очередь "+pins.Values.Count(x=>x.pending)+" / версия "+cursor+" / "+SyncInfo());
+    if(clock<reportUntil)Echo(syncReport);
+    if(failures>=2)Echo("Проверь связь и Navigation Server 1.1.1");
+    if(report[0]!=""||clock<reportEnd)Echo("Проверка при запросе\n"+string.Join("\n",report));
+    if(route!="")Echo("Маршрут "+destination+" / PAUSE RESUME ABORT");
     if(lcd==null)return;
-    shownMode=ViewMode();shownTarget=selected;
+    shownMode=ViewMode();shownTarget=ScreenKey();
     lcd.ContentType=ContentType.SCRIPT;lcd.Script="";lcd.ScriptBackgroundColor=dark;
     scale=Math.Min(lcd.SurfaceSize.X,lcd.SurfaceSize.Y)/512;
     offset=(lcd.TextureSize-new Vector2(512)*scale)/2;
@@ -667,8 +1012,14 @@ void Display(){
             }
             Label("Отмена",200,450,.9f,amber,200);return;
         }
-        Label(link,10,43,.75f,amber,245);Label("Навигация  /  "+menu.Count,270,43,.73f,Color.White,235);
-        if(stage==0){
+        bool menuPage=shownMode=="M";
+        Label(menuPage?"Держать":link,10,43,.75f,amber,245);Label(menuPage?"Проверка":state,270,43,.73f,Color.White,235);
+        if(shownMode=="D"){
+            for(int j=0;j<6;j++)Label(report[j],12,79+j*37,.8f,j>=4?amber:Color.White,488);
+        }else if(shownMode=="P"){
+            Label("Маршрут на паузе",12,105,1,amber,485);Label(destination,12,168,.95f,Color.White,485);
+            Label("Ручное управление",12,235,.85f,Color.White,480);
+        }else if(menuPage){
             int start=Math.Max(0,menu.IndexOf(Selected()))/4*4;
             for(int i=0;i<4;i++){
                 shown[i]=null;if(i+start>=menu.Count)continue;
@@ -680,15 +1031,15 @@ void Display(){
             var item=Selected();
             Label(item==null?"Добавь метку или импортируй GPS":item.kind+" / "+(item.pending?"В очереди":item.rev==0?"Личная":"Общая"),10,265,.76f,amber,490);
         }else{
-            Label(state,12,89,1.08f,amber,485);Label(destination,12,143,.95f,Color.White,480);
-            Label("По дуге   "+Dist(routeDistance)+"    "+speed.ToString("0.0")+" м/с",12,199,.86f,Color.White,484);
+            Label(state,12,89,1.08f,amber,485);Label(holding?"Фиксация позиции":destination,12,143,.95f,Color.White,480);
+            Label((stage==6?"Снос   ":"По дуге   ")+Dist(routeDistance)+"    "+speed.ToString("0.0")+" м/с",12,199,.86f,Color.White,484);
             Label("Под корпусом   "+Dist(height),12,251,.85f,amber,480);
         }
-        Label(notice,10,307,.76f,Color.White,494);labels[1]=filter;
+        Label(ScreenNotice(),10,307,.76f,Color.White,494);labels[1]=filter;
         for(int i=0;i<9;i++){
             int x=i%3*170,y=350+i/3*54;
             Box(x+3,y,165,49,i==8?new Color(154,49,32):i>=6&&stage==0?amber:card);
-            Label(labels[i],x+12,y+9,.77f,i>=6&&i!=8&&stage==0?dark:Color.White,148);
+            Label(menuPage?labels[i]:FlightLabel(i),x+12,y+9,.77f,i>=6&&i!=8&&stage==0?dark:Color.White,148);
         }
     }finally{frame.Dispose();}
 }
@@ -697,7 +1048,20 @@ void Display(){
 const string UiBus="KBI.NAV.UI.1";
 long viewer;
 double viewerUntil,nextView,interactUntil;
-string ViewMode(){return stage!=0?"F":chooseOre?"O":"M";}
+// Привязка нажатия к цели и фазе защищает от запоздалых кадров второго LCD.
+string ScreenKey(){return ViewMode()=="M"||ViewMode()=="O"?selected:session+":"+stage+":"+route;}
+string PanelMode(){return stage!=0?"F":route!=""?"P":"M";}
+string ViewMode(){return clock<reportEnd?"D":chooseOre?"O":PanelMode();}
+string FlightAction(int i){
+    if(i==8)return "ABORT";
+    if(stage!=0)return i==6?"PAUSE":i==7&&owned?"HOLD":"";
+    return i==6&&route!=""?"RESUME":i==7?"HOLD":i==0?"CHECK":"";
+}
+string FlightLabel(int i){
+    string a=FlightAction(i);
+    return a=="ABORT"?"Стоп":a=="PAUSE"?"Пауза":a=="HOLD"?(stage==6?"Отпустить":"Держать"):
+        a=="RESUME"?"Продолжить":a=="CHECK"?"Проверка":"";
+}
 string Field(string value){return value.Replace('|',' ').Replace('\r',' ').Replace('\n',' ');}
 string Snapshot(){
     var p=Selected();
@@ -705,17 +1069,22 @@ string Snapshot(){
     // Поля 0..10 — режим, сенсор, пауза, связь, фильтр, цель и телеметрия.
     var b=new StringBuilder(ViewMode());
     b.Append(touch?"|1":"|0").Append(clock<interactUntil||request!=""?"|1":"|0")
-        .Append(server==0?"|Автономно":"|База на связи").Append("|").Append(filter)
-        .Append("|").Append(selected).Append("|").Append(Field(notice))
-        .Append("|").Append(stage==0?detail:Field(state))
-        .Append("|").Append(Field(destination)).Append("|").Append(Dist(routeDistance)+"   "+speed.ToString("0.0")+" м/с")
+        .Append(server==0?"|Автономно":"|База на связи").Append("|").Append(ViewMode()=="M"?filter:PanelMode()+(owned?"1":"0")+(stage==6?"1":"0"))
+        .Append("|").Append(ScreenKey()).Append("|").Append(Field(ScreenNotice()))
+        .Append("|").Append(ViewMode()=="P"?"Маршрут на паузе":stage==0?detail:Field(state))
+        .Append("|").Append(holding?"Фиксация позиции":Field(destination)).Append("|").Append(stage==6?"Снос "+Dist(routeDistance):Dist(routeDistance)+"   "+speed.ToString("0.0")+" м/с")
         .Append("|").Append(stage==0?menu.Count.ToString():"Под корпусом "+Dist(height));
+    if(ViewMode()=="D"){
+        foreach(var line in report)b.Append("|").Append(Field(line));
+        b.Append("||||||");
+    }else{
     int start=Math.Max(0,menu.IndexOf(p))/4*4;
     for(int i=start;i<start+4;i++){
         if(i>=menu.Count){b.Append("|||");continue;}
         var row=menu[i];
         b.Append("|").Append(row.id).Append("|").Append(row.pending?"... ":row.rev>0?"+ ":"")
             .Append(row.name).Append("|").Append(Dist(Vector3D.Distance(Me.GetPosition(),row.pos)));
+    }
     }
     foreach(string oreName in ores)b.Append("|").Append(oreName);
     return b.ToString();
@@ -732,7 +1101,11 @@ void UiMessage(MyIGCMessage msg){
     string action=a[3];nextView=0;
     // Кнопка остановки остаётся доступной даже при смене состояния.
     if(action=="ABORT"){Command("ABORT");return;}
-    if(stage!=0||a[1]!=ViewMode())return;
+    if(a[1]!=ViewMode()||a[2]!=ScreenKey())return;
+    if(action=="CHECK"||action=="HOLD"||action=="RESUME"||action=="PAUSE"){
+        if(action!="RESUME"||ViewMode()=="P"||ViewMode()=="D")Command(action);return;
+    }
+    if(stage!=0||route!=""||clock<reportEnd)return;
     interactUntil=clock+10;paint=0;
     if(chooseOre){
         chooseOre=false;
@@ -745,7 +1118,7 @@ void UiMessage(MyIGCMessage msg){
         return;
     }
     // Не стартуем к другой цели, если список успел обновиться после отрисовки.
-    if(a[2]!=selected){notice="Выбор изменился. Повтори";return;}
+    if(a[2]!=selected)return;
     if(action=="SCAN"){chooseOre=true;return;}
     if(Array.IndexOf(actions,action)>=0)Command(action);
 }
@@ -767,6 +1140,7 @@ public void Main(string argument,UpdateType source){
             }
             else try{Receive(msg);}catch{notice="Ошибка пакета каталога";}
         }
+        string key=Keyboard();if(key=="ABORT"||string.IsNullOrWhiteSpace(argument))argument=key;
         if(!string.IsNullOrWhiteSpace(argument)){
             chooseOre=false;interactUntil=clock+10;nextView=0;Command(argument);
         }else{

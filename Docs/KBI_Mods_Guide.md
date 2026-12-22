@@ -2,7 +2,7 @@
 
 **Можно использовать API установленных модов, когда это помогает решить задачу.** Выбирай зависимости для конкретного проекта. Например, для поиска руды подойдёт Revisited, для ручного управления из кабины — Control Module, а для визуальной проверки траектории в офлайн-мире — DebugAPI.
 
-В этом мире активны **12 модов**. Для пяти из них в установленных исходниках найдены интерфейсы программируемого блока (ПБ). Список описывает конкретный мир. Перед переносом на другой сервер сверь активные моды, их версии и доступность внутриигровых скриптов.
+В списке «Активные моды» этого мира **26 модов**. Для пяти из них в установленных исходниках найдены интерфейсы программируемого блока (ПБ). Список описывает конкретный мир. Перед переносом на другой сервер сверь активные моды, их версии и доступность внутриигровых скриптов.
 
 ## Как выбирать зависимости
 
@@ -76,19 +76,35 @@ Projector+ API 3.0 регистрирует на ПБ свойство `Projecto
 - `GetProjectedBlockCounts` считает блоки по `MyDefinitionId` на всей текущей виртуальной сетке, включая уже установленные позиции. `GetProjectedBlocks` также даёт координаты, имя и ориентацию. При показе отдельного слоя или одной сетки учитывай, какая часть чертежа сейчас отображается.
 - Для отсутствующих блоков нужны рецепты. Для установленного каркаса вызывай `GetMissingComponents(missing)` на реальном блоке со словарём `Dictionary<string, int>`. Полностью сваренный виртуальный блок может вернуть пустой список.
 
-## Ещё семь активных модов
+## Ещё 21 мод в списке мира
 
 Для этих модов учитывай прежде всего их влияние на механику игры. Если потребуется специальный доступ из ПБ, сначала проверь его в установленной сборке.
 
 | Мод | ID | Что учитывать |
 |---|---|---|
+| [AQD - Emissive Colors](https://steamcommunity.com/sharedfiles/filedetails/?id=2711430394) | `2711430394` | Меняет цвета светящихся элементов блоков. Определяй состояние по свойствам блока. |
+| [AQD - No Armor Edges](https://steamcommunity.com/sharedfiles/filedetails/?id=1825460112) | `1825460112` | Убирает видимые кромки брони. |
+| [AQD - Reinforced Windows](https://steamcommunity.com/sharedfiles/filedetails/?id=2486269122) | `2486269122` | Добавляет усиленные окна. Учитывай их определения при расчёте компонентов. |
 | [Autofill Bottles](https://steamcommunity.com/sharedfiles/filedetails/?id=2308085590) | `2308085590` | Автозаправка баллонов влияет на расход газа |
 | [Automatic Ore Pickup](https://steamcommunity.com/sharedfiles/filedetails/?id=657749341) | `657749341` | Автосбор руды может влиять на измерение добычи по изменению инвентаря |
+| [Build Colors](https://steamcommunity.com/sharedfiles/filedetails/?id=1475392343) | `1475392343` | Инструменты выбора цветов при строительстве. |
 | [Build Info](https://steamcommunity.com/sharedfiles/filedetails/?id=514062285) | `514062285` | Показывает игроку свойства и состояние блоков |
 | [Build Vision 3.0](https://steamcommunity.com/sharedfiles/filedetails/?id=1697184408) | `1697184408` | Позволяет игроку просматривать и менять настройки блоков |
-| [Freight Contracts](https://steamcommunity.com/sharedfiles/filedetails/?id=2915223144) | `2915223144` | Добавляет грузовые контракты и задачи перевозки |
+| [Cooperative NPC Takeover](https://steamcommunity.com/sharedfiles/filedetails/?id=2968719733) | `2968719733` | Меняет захват конструкций NPC. После захвата проверяй доступ ПБ к блокам. |
+| [Eyes Just Got Clear (1.186 Drugs Are Bad Mkay Update)](https://steamcommunity.com/sharedfiles/filedetails/?id=1157796670) | `1157796670` | Меняет визуальные эффекты через `Environment.sbc`. Проверь сочетание со Screen Gunk Be Gone! |
+| [Freight Contracts](https://steamcommunity.com/sharedfiles/filedetails/?id=2915223144) | `2915223144` | Грузовые контракты. В журнале от 22.12.2026 скрипт мода не скомпилировался из-за параметра `definitionId` у `MyContractCustom`. |
+| [Improvised Engineering (Grid Pickup/Holding/Manipulation Mod) Nicknamed: Grabby Hands](https://steamcommunity.com/sharedfiles/filedetails/?id=2890866161) | `2890866161` | Позволяет поднимать, удерживать и перемещать конструкции вручную. |
+| [Optimization Mod - Part 1 (No Smoke)](https://steamcommunity.com/sharedfiles/filedetails/?id=2916917176) | `2916917176` | Меняет эффекты частиц и дыма. |
+| [Optimization Mod - Part 2 (Block FiX)](https://steamcommunity.com/sharedfiles/filedetails/?id=2922386759) | `2922386759` | Меняет определения блоков. Проверяй итоговые параметры в игре. |
+| [Optimization Mod - Part 3 (Sound FiX)](https://steamcommunity.com/sharedfiles/filedetails/?id=2923773480) | `2923773480` | Меняет определения звуков. |
 | [Ore Detector +++](https://steamcommunity.com/sharedfiles/filedetails/?id=2794409143) | `2794409143` | В `CubeBlocks_Tools.sbc` предел обычного детектора — 3500 м на большой сетке и 2000 м на малой. Сфера запроса Revisited задаётся отдельно |
+| [Rich HUD Master](https://steamcommunity.com/sharedfiles/filedetails/?id=1965654081) | `1965654081` | Библиотека интерфейсов для модов. Прямой API для ПБ в установленном коде не найден. |
+| [Screen Gunk Be Gone!](https://steamcommunity.com/sharedfiles/filedetails/?id=1289657379) | `1289657379` | Меняет визуальные эффекты в `Environment.sbc`. Разрешение LCD этим файлом не задаётся. |
 | [Speed of Light mod](https://steamcommunity.com/sharedfiles/filedetails/?id=404292251) | `404292251` | Повышает предел скорости кораблей обеих сеток. Задавай собственную рабочую скорость автопилота |
+| [Text HUD API](https://steamcommunity.com/sharedfiles/filedetails/?id=758597413) | `758597413` | Вывод текста на HUD из модов. Прямой API для ПБ в установленном коде не найден. |
+| [Vanilla Turrets Targeting Range Increase + Projectile Drop Removal](https://steamcommunity.com/sharedfiles/filedetails/?id=2752978867) | `2752978867` | Увеличивает дальность наведения стандартных турелей и убирает падение снарядов. Проверяй баллистику в целевом мире. |
+
+**Дополнительно при загрузке.** В сохранении и журнале за 22.12.2026 есть [Leak Finder](https://steamcommunity.com/sharedfiles/filedetails/?id=3170315974) для поиска утечек воздуха. На экране активных модов его нет, поэтому в число 26 он не входит.
 
 **Для экранов** получай размеры отдельно для каждой поверхности. Видимая область имеет размер `surface.SurfaceSize`, её начало на текстуре — `(surface.TextureSize - surface.SurfaceSize) / 2f`. Масштабируй интерфейс по видимой области. Если координаты касания заданы в пикселях текстуры, вычти это смещение. Проверь границы текста и совпадение кнопок с зонами нажатия на LCD и в кабине.
 

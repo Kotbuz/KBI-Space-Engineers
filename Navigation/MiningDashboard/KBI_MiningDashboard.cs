@@ -1,5 +1,6 @@
 /*
- * [KBI] KOTBUZ INDUSTRIES | Mining Dashboard v1.2.0
+ * [KBI] KOTBUZ INDUSTRIES | Mining Dashboard v1.3.0
+ * 1.3.0 — диагностика и управление маршрутом Navigation 1.2 на странице 7.
  * 1.2.0 — страница 7 для [KBI] Navigation 1.1.0, сенсор через TouchScreenAPI.
  * Пример для кабины: Screens=2,3|7|1,4,5 и NavScreen=1.
  * В [KBI.Navigation] корабельного ПБ Navigation задай Touch=true.
@@ -51,7 +52,7 @@
  * Только визуальные уведомления. Управление системами остаётся за пилотом
  * и AutoDock. Не назначай на эти же дисплеи сторонние скрипты.
  */
-const string VersionNo="1.2.0", Section="KBI.Mining", Bus="KBI.MINING.1";
+const string VersionNo="1.3.0", Section="KBI.Mining", Bus="KBI.MINING.1";
 const string LcdGroup="[KBI] Mining LCD";
 const string Defaults=@"[KBI.Mining]
 ; Списки страниц слева направо по номерам экранов с нуля
@@ -786,7 +787,7 @@ void Watch(){
 void ReadView(MyIGCMessage msg){
     if(navigator==null||msg.Source!=navigator.EntityId||!(msg.Data is string))return;
     string[] a=((string)msg.Data).Split('|');
-    if(a.Length!=33 || (a[0]!="M" && a[0]!="F" && a[0]!="O"))return;
+    if(a.Length!=33 || (a[0]!="M" && a[0]!="F" && a[0]!="O" && a[0]!="P" && a[0]!="D"))return;
     view=a;viewUntil=now+2.5;
 }
 Func<IMyCubeBlock,IMyTextSurface,object> createTouch;
@@ -828,6 +829,16 @@ void Attach(Panel p){
 string[] navActions={"PREV","FILTER","NEXT","ADD","SHARE","SCAN","GO","HOME","ABORT"};
 string[] navLabels={"Назад","","Далее","Метка","Поделиться","Поиск","Старт","Домой","Стоп"};
 // Координаты привязаны к последнему кадру именно этого дисплея.
+string FlightAction(string[] a,int i){
+    if(i==8)return "ABORT";
+    if(a[4].StartsWith("F"))return i==6?"PAUSE":i==7&&a[4].StartsWith("F1")?"HOLD":"";
+    return i==6&&a[4].StartsWith("P")?"RESUME":i==7?"HOLD":i==0?"CHECK":"";
+}
+string FlightLabel(string[] a,int i){
+    string cmd=FlightAction(a,i);
+    return cmd=="ABORT"?"Стоп":cmd=="PAUSE"?"Пауза":cmd=="HOLD"?(a[4]=="F11"?"Отпустить":"Держать"):
+        cmd=="RESUME"?"Продолжить":cmd=="CHECK"?"Проверка":"";
+}
 string Hit(string[] a,float x,float y,float width){
     if(x<0||x>=width||y<0||y>=512)return "";
     if(a[0]=="O"){
@@ -835,16 +846,17 @@ string Hit(string[] a,float x,float y,float width){
         if(y<70||y>=420)return "";
         return "ORE "+a[23+(int)((y-70)/70)*2+(x>=width/2?1:0)];
     }
+    if(a[0]=="M"&&y>=40&&y<78)return x<width/2?"HOLD":"CHECK";
     if(y>=78&&y<258&&a[0]=="M"){
         string key=a[11+(int)((y-78)/45)*3];
         return key==""?"":"PIN "+key;
     }
     if(y<350)return "";
     int i=(int)((y-350)/54)*3+Math.Min(2,(int)(x*3/width));
-    return a[0]=="F"&&i!=8?"":navActions[i];
+    return a[0]=="M"?navActions[i]:FlightAction(a,i);
 }
 void TouchInput(){
-    if(!ViewOnline()||view[1]!="1"||now<numbersUntil||Navigating()||Fault()&&now<popupUntil)return;
+    if(!ViewOnline()||view[1]!="1"||now<numbersUntil||Fault()&&now<popupUntil)return;
     for(int i=0;i<cabinCount;i++){
         var p=panels[i];
         if(p.handle==null||p.picture==null||p.owner!=cab)continue;
@@ -853,6 +865,7 @@ void TouchInput(){
             if(!edge||!inside(p.handle))continue;
             var xy=(cursorXY(p.handle)-p.corner)/p.unit;
             var a=p.picture;string action=Hit(a,xy.X,xy.Y,p.width);
+            if(Navigating()&&action!="PAUSE"&&action!="ABORT")continue;
             if(action=="")continue;
             holdUntil=now+10;
             IGC.SendUnicastMessage(navigator.EntityId,UiBus,"TAP|"+a[0]+"|"+a[5]+"|"+action);
@@ -866,7 +879,7 @@ int CurrentPage(Panel p,bool numbers,bool focus,bool alert){
     int slot=p.ids.IndexOf(7);
     if(slot>=0){
         bool live=ViewOnline();
-        if(focus || (live && (view[0]=="F" || view[0]=="O"))){
+        if(focus || (live && view[0]!="M")){
             p.current=slot;p.sub=0;
         }
         if(numbers||focus||alert||(p.current==slot&&
@@ -881,7 +894,7 @@ void NavPage(Panel p){
     Right("v"+VersionNo,w-12,20,.7f,bg,110);
     if(!ViewOnline()){
         Mid("Нет данных Navigation",w/2,209,1,yellow,w-40);
-        Mid("Проверь [KBI] Navigation 1.1",w/2,267,.78f,white,w-40);
+        Mid("Проверь [KBI] Navigation 1.2",w/2,267,.78f,white,w-40);
         return;
     }
     Attach(p);
@@ -894,9 +907,14 @@ void NavPage(Panel p){
         }
         Mid("Отмена",w/2,460,1,yellow,w-30);
     }else{
-        Txt(a[3],12,57,.73f,yellow,w*.46f);
-        Right((p.handle==null?"Кнопки ПБ":"Сенсор")+"  /  07",w-12,57,.72f,soft,w*.48f);
-        if(a[0]=="M"){
+        Txt(a[0]=="M"?"Держать":a[3],12,57,.73f,yellow,w*.46f);
+        Right(a[0]=="M"?"Проверка":"Навигация  /  07",w-12,57,.72f,soft,w*.48f);
+        if(a[0]=="D"){
+            for(int j=0;j<6;j++)Txt(a[11+j],12,96+j*37,.8f,j>=4?yellow:white,w-24);
+        }else if(a[0]=="P"){
+            Txt(a[7],12,112,1,yellow,w-24);Txt(a[8],12,172,.95f,white,w-24);
+            Txt("Ручное управление",12,240,.85f,white,w-24);
+        }else if(a[0]=="M"){
             for(int i=0;i<4;i++){
                 int k=11+i*3;if(a[k]=="")continue;
                 bool sel=a[k]==a[5];float y=78+i*45;
@@ -907,14 +925,14 @@ void NavPage(Panel p){
             Txt(a[7],12,281,.77f,yellow,w-115);Right(a[10]+" шт.",w-12,281,.71f,soft,95);
         }else{
             Txt(a[7],12,109,1.08f,yellow,w-24);Txt(a[8],12,165,.97f,white,w-24);
-            Txt("По дуге   "+a[9],12,219,.86f,white,w-24);Txt(a[10],12,274,.85f,yellow,w-24);
+            Txt((a[4]=="F11"?"":"По дуге   ")+a[9],12,219,.86f,white,w-24);Txt(a[10],12,274,.85f,yellow,w-24);
         }
         Txt(a[6],12,324,.76f,white,w-24);
         for(int i=0;i<9;i++){
             float x=i%3*w/3,y=350+i/3*54;
-            bool disabled=a[0]=="F"&&i!=8;
+            bool disabled=a[0]!="M"&&FlightAction(a,i)=="";
             Box(x+3,y,w/3-6,49,i==8?red:disabled?bg:i>=6?yellow:card);
-            Mid(i==1?a[4]:navLabels[i],x+w/6,y+24,.81f,disabled?rail:i>=6?bg:white,w/3-18);
+            Mid(a[0]!="M"?FlightLabel(a,i):i==1?a[4]:navLabels[i],x+w/6,y+24,.81f,disabled?rail:i>=6?bg:white,w/3-18);
         }
     }
     p.picture=a;p.corner=origin;p.unit=unit;p.width=w;
@@ -939,7 +957,8 @@ void Draw(Panel p,int index) {
     w=Math.Min(1024,s.SurfaceSize.X/unit);
     origin=(s.TextureSize-new Vector2(w,512)*unit)*0.5f;
     int id=CurrentPage(p,numbers,focus,alert);
-    if(id!=7 || alert || !ViewOnline())Detach(p);
+    bool managed=focus&&id==6&&ViewOnline()&&view[0]=="F"&&p.ids.Contains(7)&&!alert;
+    if((id!=7&&!managed) || alert || !ViewOnline())Detach(p);
     int parts=Parts(id);
     if(!focus && !numbers && p.sub>=parts) p.sub=0;
     frame=s.DrawFrame();
@@ -959,6 +978,11 @@ void Draw(Panel p,int index) {
             if(id==6) Navigation();
         }
         Footer();
+        if(managed){
+            Attach(p);p.picture=view;p.corner=origin;p.unit=unit;p.width=w;
+            Box(0,458,w/3,54,yellow);Mid("Пауза",w/6,485,.81f,bg,w/3-14);
+            Box(w*2/3,458,w/3,54,red);Mid("Стоп",w*5/6,485,.81f,white,w/3-14);
+        }
         if(!numbers && !focus && (p.ids.Count>1 || parts>1))
             Box(0,452,w*(float)Math.Min(1,(now-p.since)/p.seconds),4,yellow);
     } finally { frame.Dispose(); }

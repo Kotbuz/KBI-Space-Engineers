@@ -1,5 +1,7 @@
 /*
- * [KBI] KOTBUZ INDUSTRIES | Navigation Server v1.1.0
+ * [KBI] KOTBUZ INDUSTRIES | Navigation Server v1.1.1
+ * 1.1.1 — запросы с номером операции и проверкой версии. Сначала обнови
+ * сервер, затем корабли. GET/PUT старых клиентов остаются доступны.
  * 1.1.0 — обмен с [KBI] Navigation Center, импорт GPS и статусы жил.
  * На кораблях остаётся KBI.NAV.1. Обновляй существующий ПБ с сохранением Storage.
  * 1.0.0 — общий каталог, проверка автора, версии и удаление меток.
@@ -13,7 +15,7 @@ NetworkName=KBI
 ";
 
 // Пакет не зависит от регионального разделителя дробей. Позиция в миллиметрах.
-const string Bus="KBI.NAV.1",VersionNo="1.1.0";
+const string Bus="KBI.NAV.1",VersionNo="1.1.1";
 string network,notice="Готово";
 class Pin {
     public string id,name,kind;
@@ -126,26 +128,42 @@ void Receive(MyIGCMessage msg){
     if(msg.Tag==CenterBus){Center(msg);return;}
     if(msg.Tag!=Bus || !(msg.Data is string))return;
     var a=((string)msg.Data).Split('|');if(a.Length<3||a[0]!=network)return;
+    // Клиент 1.1.1 подтверждает общий номер версии перед каждой записью.
+    // Исходное имя помогает распознать уже принятую правку после потери ответа.
+    if(a[1]=="PULL" && a.Length==4){
+        long after=long.Parse(a[3]);
+        var batch=new StringBuilder("DATA|"+a[2]+"|"+revision);
+        if(after<revision)foreach(var row in pins.Values.Where(x=>x.rev>after).OrderBy(x=>x.rev).Take(12))
+            batch.Append('\n').Append(row.name).Append('|').Append(row.Wire());
+        Reply(msg.Source,batch.ToString());return;
+    }
+    bool push=a[1]=="PUSH"&&a.Length==11;
+    if(push && long.Parse(a[3])!=revision){Reply(msg.Source,"AGAIN|"+a[2]+"|"+revision);return;}
     if(a[1]=="GET"){
         // Выдаём по одной следующей версии. Пропущенные старые версии уже заменены новыми.
         long after=long.Parse(a[2]);Pin next=null;
         foreach(var p in pins.Values)if(p.rev>after && (next==null||p.rev<next.rev))next=p;
         Reply(msg.Source,next==null?"END|"+revision:"ROW|"+next.Wire());return;
     }
-    if(a[1]!="PUT")return;
-    Pin item=Parse(a,2),old;
+    if(!push&&a[1]!="PUT")return;
+    Pin item=Parse(a,push?4:2),old;
     Require(item.owner==msg.Source,"Чужая метка");
     if(pins.TryGetValue(item.id,out old)){
         Require(old.owner==msg.Source,"Чужая метка");
         // Старая копия не может отменить решение базы, в том числе удаление.
-        if(old.removed||item.rev!=old.rev){Reply(msg.Source,"ACK|"+old.Wire());return;}
-    }else if(item.rev!=0){Reply(msg.Source,"MISS|"+item.id);return;}
+        if(old.removed||item.rev!=old.rev){
+            Reply(msg.Source,push?"CONFLICT|"+a[2]+"|"+old.Wire():"ACK|"+old.Wire());return;
+        }
+    }else if(item.rev!=0){
+        Reply(msg.Source,push?"MISS|"+a[2]+"|"+item.id:"MISS|"+item.id);return;
+    }
     string submitted=item.name;
     if(old!=null){
         item.status=old.status;
         if(submitted==old.Label())item.name=old.name;
     }
     item.rev=++revision;pins[item.id]=item;
+    if(push){Reply(msg.Source,"SAVED|"+a[2]+"|"+item.Wire());return;}
     // Старый клиент сравнивает имя ACK с отправленным. Подтверждаем его
     // без изменений, затем отдельной версией рассылаем подпись со статусом.
     if(item.Label()!=submitted){

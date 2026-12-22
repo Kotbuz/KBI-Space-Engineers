@@ -1,5 +1,6 @@
 /*
- * [KBI] KOTBUZ INDUSTRIES | Navigation Center v1.0.0
+ * [KBI] KOTBUZ INDUSTRIES | Navigation Center v1.1.0
+ * 1.1.0 — адаптивные панели, закрепление площадки и карточка корабля.
  * 1.0.0 — обзор базы, каталог GPS, статусы жил и доступность площадок.
  * На отдельном ПБ [KBI] Navigation Center. Нужны Navigation Server 1.1
  * и Landing Control 1.3 для соответствующих вкладок, на той же конструкции.
@@ -12,7 +13,7 @@
  * EXPORT, RENAME, DELETE, TOGGLE, RELEASE, CONFIRM, CANCEL, REFRESH.
  * Имена и GPS вводятся в Custom Data ПБ. Подробнее в KBI_NavigationCenter.md.
  */
-const string VersionNo="1.0.0",Bus="KBI.CENTER.1",Section="KBI.NavigationCenter";
+const string VersionNo="1.1.0",Bus="KBI.CENTER.1",Section="KBI.NavigationCenter";
 const string Group="[KBI] Navigation LCD",ServerName="[KBI] Navigation Server",TowerName="[KBI] Landing Control";
 const string Defaults=@"[KBI.NavigationCenter]
 ; Строка GPS для импорта в общий каталог
@@ -33,7 +34,7 @@ class Mark {
     public bool Ore(){return kind!="GPS"&&kind!="Метка";}
 }
 class Pad {
-    public string id,name,state,owner,session;
+    public string id,name,state,owner,session,ship,parked,booked;
     public bool closed,quiet;
 }
 class Panel {
@@ -45,7 +46,9 @@ class Panel {
     public double until,noteUntil;
     public object handle;
     public Vector2 offset;
-    public float scale;
+    public float scale,split;
+    public string pinned;
+    public double returnAt,delay;
     public List<Button> buttons=new List<Button>();
 }
 class Button {
@@ -98,7 +101,18 @@ void Scan(){
                 var ini=new MyIni();
                 Check(string.IsNullOrWhiteSpace(lcd.CustomData)||(ini.TryParse(lcd.CustomData)&&ini.ContainsSection(Section)),"Проверь секцию");
                 p=new Panel{lcd=lcd,config=lcd.CustomData,touch=ini.Get(Section,"Touch").ToBoolean(true)};
-                foreach(var raw in ini.Get(Section,"Pages").ToString("1,2,3,4").Split(',')){
+                p.pinned=ini.Get(Section,"Pad").ToString().Trim();
+                p.delay=ini.Get(Section,"ReturnDelay").ToDouble(15);
+                p.split=ini.Get(Section,"SplitRatio").ToSingle(50)/100f;
+                Check(p.delay>=1&&p.delay<=3600&&p.split>=.25f&&p.split<=.75f,"Проверь ReturnDelay и SplitRatio");
+                if(ini.ContainsKey(Section,"Rotation")){
+                    int angle=ini.Get(Section,"Rotation").ToInt32(-1);
+                    Check(angle>=0&&angle<=270&&angle%90==0,"Rotation 0/90/180/270");
+                    var prop=lcd.GetProperty("Rotate");
+                    Check(prop!=null&&prop.TypeName=="Single","LCD не поддерживает Rotate");
+                    lcd.SetValue<float>("Rotate",angle);
+                }
+                foreach(var raw in ini.Get(Section,"Pages").ToString(p.pinned==""?"1,2,3,4":"4").Split(',')){
                     int id;Check(int.TryParse(raw.Trim(),out id)&&id>=1&&id<=4,"Pages от 1 до 4");
                     if(!p.pages.Contains(id))p.pages.Add(id);
                 }
@@ -151,7 +165,7 @@ void Receive(MyIGCMessage msg){
         var list=new List<Pad>();
         for(int i=1;i<lines.Length;i++){
             var f=lines[i].Split('|');
-            list.Add(new Pad{id=f[0],name=f[1],state=f[2],closed=f[3]=="1",owner=f[4],session=f[5],quiet=f[6]=="1"});
+            list.Add(new Pad{id=f[0],name=f[1],state=f[2],closed=f[3]=="1",owner=f[4],session=f[5],quiet=f[6]=="1",ship=f.Length>7?f[7]:"—",parked=Duration(f,8),booked=Duration(f,9)});
         }
         pads=list;radio=head[1];seenTower=now;
     }
@@ -198,6 +212,11 @@ List<Mark> Rows(Panel p){
 }
 void SelectMark(Panel p,string id){if(p.page==3)p.ore=id;else p.mark=id;}
 string Selected(Panel p){return p.page==3?p.ore:p.mark;}
+string Duration(string[] fields,int index){
+    long sec;
+    if(index>=fields.Length||!long.TryParse(fields[index],out sec)||sec<0)return "—";
+    return (sec/3600)+"ч "+(sec/60%60)+"м "+(sec%60)+"с";
+}
 void Confirm(Panel p,string data,string question){
     p.pending=data;p.caption=question;p.until=now+ConfirmSeconds;
 }
@@ -207,7 +226,7 @@ void Act(Panel p,string raw){
     if(cmd=="CONFIRM"){
         Check(p.pending!=""&&now<p.until,"Подтверждение истекло");
         string data=p.pending;p.pending="";
-        Send(p,data.StartsWith("RELEASE|"),data);return;
+        Send(p,data.StartsWith("RELEASE|")||data.StartsWith("OPEN|")||data.StartsWith("CLOSE|"),data);return;
     }
     if(p.pending!=""&&now<p.until)throw new Exception("Подтверди или отмени");
     p.pending="";p.noteUntil=0;
@@ -221,12 +240,13 @@ void Act(Panel p,string raw){
     }
     if(p.page==4){
         Check(Fresh(true)&&pads.Count>0,"Нет данных о площадках");
+        if(cmd.StartsWith("PICK ")||cmd=="NEXT"||cmd=="PREV")p.returnAt=now+p.delay;
         if(cmd.StartsWith("PICK ")){p.pad=raw.Substring(5);return;}
         int n=pads.FindIndex(x=>x.id==p.pad);
         if(cmd=="NEXT"||cmd=="PREV"){p.pad=pads[(Math.Max(0,n)+pads.Count+(cmd=="NEXT"?1:-1))%pads.Count].id;return;}
         Check(n>=0,"Выбери площадку");var pad=pads[n];
         if(cmd=="TOGGLE"){
-            Send(p,true,(pad.closed?"OPEN|":"CLOSE|")+pad.id);return;
+            Confirm(p,(pad.closed?"OPEN|":"CLOSE|")+pad.id,(pad.closed?"Открыть ":"Закрыть ")+pad.name+"?");return;
         }
         Check(cmd=="RELEASE"&&pad.quiet,"Снять можно только бронь без связи");
         Confirm(p,"RELEASE|"+pad.id+"|"+pad.owner+"|"+pad.session,"Снять бронь "+pad.name+"?");return;
@@ -310,13 +330,18 @@ Color bg=new Color(16,19,23),tile=new Color(38,44,50),rail=new Color(55,63,69),g
 MySpriteDrawFrame frame;
 Panel current;
 float w;
-Vector2 At(float x,float y){return current.offset+new Vector2(x,y)*current.scale;}
+// Координаты кнопок и спрайтов проходят через одно преобразование области.
+float leftEdge,topEdge,yFactor=1,fullWidth,fullHeight;
+void Region(float left,float top,float width,float height,float from,float span){
+    leftEdge=left;w=width;yFactor=height/span;topEdge=top-from*yFactor;
+}
+Vector2 At(float x,float y){return current.offset+new Vector2(leftEdge+x,topEdge+y*yFactor)*current.scale;}
 void Box(float x,float y,float a,float b,Color c){
-    frame.Add(new MySprite(SpriteType.TEXTURE,"SquareSimple",At(x+a/2,y+b/2),new Vector2(a,b)*current.scale,c));
+    frame.Add(new MySprite(SpriteType.TEXTURE,"SquareSimple",At(x+a/2,y+b/2),new Vector2(a,b*yFactor)*current.scale,c));
 }
 void Text(string s,float x,float y,float room,float size,Color c,TextAlignment align=TextAlignment.LEFT){
     if(string.IsNullOrEmpty(s)||room<=0)return;
-    float scale=size*current.scale;
+    float scale=size*current.scale*Math.Min(1,yFactor);
     var dims=current.lcd.MeasureStringInPixels(new StringBuilder(s),"Debug",scale);
     float fit=Math.Min(1,room*current.scale/Math.Max(1,dims.X));
     var t=MySprite.CreateText(s,"Debug",c,scale*fit,align);
@@ -324,7 +349,7 @@ void Text(string s,float x,float y,float room,float size,Color c,TextAlignment a
 }
 void Right(string s,float y,float space,Color c){Text(s,w-14,y,space,.75f,c,TextAlignment.RIGHT);}
 void Area(float x,float y,float a,float b,string action){
-    if(action!="")current.buttons.Add(new Button{x=x,y=y,w=a,h=b,action=action});
+    if(action!="")current.buttons.Add(new Button{x=leftEdge+x,y=topEdge+y*yFactor,w=a,h=b*yFactor,action=action});
 }
 void Btn(float x,float y,float a,float b,string label,string action,bool lit=false){
     Box(x,y,a,b,lit?gold:action==""?tile:rail);
@@ -381,10 +406,18 @@ void ListPage(Panel p){
         Text("Проверь "+(landing?TowerName:ServerName),16,250,w-32,.84f,white);
         return;
     }
+    bool side=fullWidth>fullHeight;
+    float start=96*fullHeight/512,body=376*fullHeight/512,first=side?fullWidth*p.split:body*p.split;
+    if(side)Region(0,start,first,body,96,230);
+    else Region(0,start,fullWidth,first,96,230);
+    if(landing&&p.pinned!=""&&now>=p.returnAt){
+        var pinnedPad=pads.Find(x=>string.Equals(x.name,p.pinned,StringComparison.OrdinalIgnoreCase));
+        p.pad=pinnedPad==null?"":pinnedPad.id;
+    }
     var list=landing?null:Rows(p);
     int count=landing?pads.Count:list.Count;
     int index=landing?pads.FindIndex(x=>x.id==p.pad):list.FindIndex(x=>x.id==Selected(p));
-    if(index<0&&count>0){
+    if(index<0&&count>0&&(!landing||p.pinned=="")){
         index=0;
         if(landing)p.pad=pads[0].id;else SelectMark(p,list[0].id);
     }
@@ -410,13 +443,16 @@ void ListPage(Panel p){
         Right(right,y+20,w*.38f,i==index?bg:c);
         Area(8,y,w-16,40,"PICK "+id);
     }
+    if(side)Region(first,start,fullWidth-first,body,300,172);
+    else Region(0,start+first,fullWidth,body-first,300,172);
     Bar(0,3,378,"Назад",count>1?"PREV":"");
     Bar(2,3,378,"Далее",count>1?"NEXT":"");
     if(landing){
-        if(index<0)return;
+        if(index<0){Text("Площадка "+p.pinned+" не найдена",14,331,w-28,.8f,red);return;}
         var pad=pads[index];
-        Text(pad.owner=="0"?"Нет брони":"ПБ корабля   "+pad.owner,14,323,w-28,.73f,pad.quiet?red:muted);
-        Text(pad.closed?"Новые посадки закрыты":"Открыта для запросов",14,354,w-28,.75f,white);
+        Text(pad.name+"   /   "+pad.state+(pad.closed?"   /   Закрыта":""),14,310,w-28,.82f,gold);
+        Text("Корабль   "+pad.ship,14,330,w-28,.73f,pad.quiet?red:muted);
+        Text("Стоянка "+pad.parked+"   /   Бронь "+pad.booked,14,354,w-28,.75f,white);
         Bar(1,3,378,pad.closed?"Открыть":"Закрыть","TOGGLE");
         Bar(0,1,426,"Снять бронь без связи",pad.quiet?"RELEASE":"");return;
     }
@@ -439,8 +475,9 @@ void Draw(Panel p){
     if(s.ScriptBackgroundColor!=bg)s.ScriptBackgroundColor=bg;
     p.scale=Math.Min(s.SurfaceSize.X,s.SurfaceSize.Y)/512;
     if(p.scale<=0)return;
-    w=Math.Min(1024,s.SurfaceSize.X/p.scale);
-    p.offset=(s.TextureSize-new Vector2(w,512)*p.scale)/2;
+    fullWidth=s.SurfaceSize.X/p.scale;fullHeight=s.SurfaceSize.Y/p.scale;
+    Region(0,0,fullWidth,fullHeight,0,512);
+    p.offset=(s.TextureSize-s.SurfaceSize)/2;
     p.buttons.Clear();
     frame=s.DrawFrame();
     try{
@@ -450,7 +487,7 @@ void Draw(Panel p){
         if(p.pending!=""&&now<p.until){
             Text("ПОДТВЕРЖДЕНИЕ",15,112,w-30,1,gold);
             Text(p.caption,15,190,w-30,.97f,white);
-            Text(p.pending.StartsWith("DELETE")?"Изменение увидят все корабли":"Убедись, что заход прекращён",15,251,w-30,.83f,red);
+            Text(p.pending.StartsWith("DELETE")?"Изменение увидят все корабли":p.pending.StartsWith("RELEASE")?"Убедись, что заход прекращён":"Изменится доступ для новых посадок",15,251,w-30,.83f,red);
             Bar(0,2,337,"Отмена","CANCEL",true);Bar(1,2,337,"Подтвердить","CONFIRM");
         }else{
             p.pending="";
@@ -459,6 +496,7 @@ void Draw(Panel p){
             }
             if(p.page==1)Overview();else ListPage(p);
         }
+        Region(0,0,fullWidth,fullHeight,0,512);
         p.action=Key(p);
         Box(0,476,w,36,tile);
         string info=now<p.noteUntil?p.note:"Навигационный центр   /   "+(p.handle==null?"Кнопки ПБ":"Сенсор");
