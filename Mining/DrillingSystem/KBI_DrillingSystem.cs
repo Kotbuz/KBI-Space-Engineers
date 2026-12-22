@@ -1,6 +1,7 @@
 /*
  * ================================================================
- * [KBI] KOTBUZ INDUSTRIES | Drilling System v1.5.0
+ * [KBI] KOTBUZ INDUSTRIES | Drilling System v1.5.1
+ * 1.5.1 — стабилизация стрелы, коррекция малых смещений, скорость до 300 % и SPEEDRESET.
  * 1.5.0 — отдельный Control LCD с двумя страницами и поддержкой TouchScreenAPI.
  * 1.4.1 — кнопки SPEED+ и SPEED- с сохранением скорости в Custom Data.
  * 1.4.0 — автозамер головки, скорость в процентах, подача по повороту ротора.
@@ -72,6 +73,10 @@
  *    ходе она обнуляется на следующем такте. После разгона работа продолжается.
  *    Если головка не вращается дольше StallSeconds, проверь её и нажми RESUME.
  *    LCD показывает измеренные обороты и заданную подачу в м/с.
+ *    После поворота скрипт ждёт стабилизации стрелы. При малом смещении
+ *    поднимает буры, восстанавливает позицию и повторяет текущую скважину.
+ *    При большом смещении или повторных неудачах работа останавливается.
+ *    Скорость выше 100 % используй для прохода воздуха. Снизь её у грунта.
  *    При обновлении с 1.3.x прежняя скорость в м/с заменяется на 70 %.
  *    Старый проход сохраняет шаг скважин до HOME или завершения. Сначала
  *    проверь работу на малой глубине. Автоматика не измеряет остатки породы.
@@ -87,9 +92,10 @@
  * 5. Кнопки -> программируемый блок -> «Запустить» -> аргумент:
  *    CALIBRATE  новая калибровка в безопасном исходном положении
  *    RELOAD     повторно проверить настройки без прерывания прохода
- *    SPEED+     увеличить DrillingSpeed на 10 процентных пунктов, максимум 100 %
+ *    SPEED+     увеличить DrillingSpeed на 10 процентных пунктов, максимум 300 %
  *    SPEED-     уменьшить DrillingSpeed на 10 процентных пунктов, минимум 1 %
- *    Назначь кнопкам действие «Запустить» с аргументом SPEED+ или SPEED-.
+ *    SPEEDRESET вернуть стандартную скорость 70 %
+ *    Назначь кнопкам действие «Запустить» с аргументом SPEED+, SPEED- или SPEEDRESET.
  *    Одно нажатие — один шаг. Новая скорость сохраняется и при паузе.
  *    START      новый проход из дома после калибровки или завершения
  *    PAUSE      остановить всё на месте, RESUME продолжить после проверки
@@ -150,7 +156,7 @@ UseBasePistonsForDepth=false
 
 ; Перекрытие соседних скважин в процентах (0–75). Больше значение — меньше шаг между скважинами.
 Overlap=15
-; Скорость бурения (1–100 %). Чем длиннее головка, тем медленнее вращение и погружение.
+; Скорость бурения (1–300 %). Выше 100 % — ускоренный спуск до грунта.
 DrillingSpeed=70
 ; Скорость подъёма буров и основания при возврате (0.01–1 м/с на группу).
 RetractSpeed=0.5
@@ -172,13 +178,19 @@ BatteryResume=30
 ; Через сколько секунд без движения считать привод заклинившим и остановить установку (2–120 с).
 StallSeconds=8
 ";
-const string VersionNo = "1.5.0", Section = "KBI.Drilling";
+const string VersionNo = "1.5.1", Section = "KBI.Drilling";
 const string ControlName = "Control LCD", TouchProperty = "2668820525";
 const int SpeedStep=10; // Шаг кнопок в процентных пунктах.
+const int DefaultSpeed=70, MaxSpeed=300;
+const double SettleSeconds=0.65; // Время устойчивого положения после блокировки ротора.
+const double AngleHoldFactor=1.5; // Допуск удержания равен 150 % допуска наведения.
+const double MaxCorrectionDistance=0.25; // Предельное смещение конца стрелы для автовозврата, м.
+const double MaxCorrectionAngle=1; // Предельное угловое смещение для автовозврата, град.
+const int MaxAlignmentRetries=3; // Число повторных наведений на одну скважину.
 const double DrillWidth=2.5; // Ширина одного большого бура в метрах.
 // Начальные ограничения для плотного ряда. Проверить на своей установке.
 const double RimSpeed=2.0; // Скорость края головки при 100 %, м/с.
-const double MaxHeadRPM=4; // Предел для короткой головки, об/мин.
+const double MaxHeadRPM=4; // Предел для короткой головки при 100 %, об/мин.
 const double HalfTurnDepth=0.5; // Максимальная подача на 180 градусов, м.
 const double ServiceRPM=2; // Возврат головки на 0° вне режима бурения.
 double headWidth,percent,actualRPM;
@@ -199,6 +211,9 @@ string[] serviceLabels={"Подъём основания","Подъём буро
     "Роторы на 0°","Обслуживание"};
 double stopFill,startFill,minPower,startPower,timeout,fill,battery;
 double angle,lastAngle,zeroAngle,radius,headLast,headIdle,headRun,turnIdle;
+double settleTime, settleElapsed;
+bool settling;
+int alignmentRetries;
 double dt,screenTime,checkTime;
 int index,configId;
 enum Step { Idle, RaiseBase, Raise, MoveArm, Turn, SpinUp, Down, LowerBase, Done }
@@ -285,6 +300,7 @@ string AddHints(string raw)
         "; Старый диаметр в метрах. Для автоматической ширины замени строку ниже на DrillCount=0."
     };
     var previous=new HashSet<string> {
+        "; Скорость бурения (1–100 %). Чем длиннее головка, тем медленнее вращение и погружение.",
         "; Скорость опускания буров при бурении (0.01–0.5 м/с на группу), включая подачу основанием.",
         "; Уникальный код установки",
         "; Начало и конец первого ряда в градусах от нуля, каждое от -180 до 180",
@@ -426,7 +442,7 @@ void ReadRoute()
 // Сначала проверяем весь набор, затем меняем рабочие значения.
 void ReadLive()
 {
-    double f=OldSpeed(ini) ? 70 : Num("DrillingSpeed",1,100);
+    double f=OldSpeed(ini) ? DefaultSpeed : Num("DrillingSpeed",1,MaxSpeed);
     double l=Num("RetractSpeed",0.01,1);
     double t=Num("ArmSpeed",0.01,1); double r=Num("BaseRotorRPM",0.02,1);
     double h=HeadSpeed(headWidth,f);
@@ -564,7 +580,7 @@ void MeasureHead()
 void Calibrate()
 {
     Require(paused,"Сначала PAUSE");
-    Stop(); safeHome=pendingPass=service=false; phase=0; seenConfig=null; warning="";
+    Stop(); alignmentRetries=0; safeHome=pendingPass=service=false; phase=0; seenConfig=null; warning="";
     Bind(Me.CustomData);
     Check();
     Zeros(arm,null); Zeros(down,null); Zeros(foot,null);
@@ -649,6 +665,7 @@ void Stop()
     foreach(var r in heads) HaltRotor(r);
     foreach(var d in drills) d.Enabled=false;
     turnIdle=headIdle=headRun=actualRPM=feed=0;
+    settling=false; settleTime=settleElapsed=0;
     trackingHead=false;
     foreach(var a in new Axis[]{arm,down,foot})
         for(int i=0;i<a.idle.Count;i++) a.idle[i]=0;
@@ -738,7 +755,25 @@ bool At(Axis a,double target)
 }
 bool Up() { return At(foot,0) && At(down,0); }
 double AngleTol() { return Math.Min(0.25,0.06*Deg/Math.Max(1,radius+arm.Position())); }
-bool Aligned(Point t) { return At(arm,t.x) && Math.Abs(angle-t.a)<=AngleTol(); }
+bool Aligned(Point t) { return At(arm,t.x) && Math.Abs(angle-t.a)<=AngleTol()*AngleHoldFactor; }
+double ArmError(Point t)
+{
+    double error=0, span=arm.Span();
+    for(int i=0;i<arm.p.Count;i++) error=Math.Max(error,Math.Abs(Error(arm,i,t.x,span)));
+    return error;
+}
+void RecoverAlignment(Point t)
+{
+    double maxAngle=Math.Min(MaxCorrectionAngle,MaxCorrectionDistance*Deg/Math.Max(1,radius+arm.Position()));
+    // Во время наведения угол ещё может быть далеко от цели.
+    Require((step==Step.Turn || Math.Abs(angle-t.a)<=maxAngle) && ArmError(t)<=4*Tol,
+        "Большое смещение стрелы");
+    Require(alignmentRetries<MaxAlignmentRetries,"Стрела не держит позицию");
+    alignmentRetries++;
+    // Сначала поднять основание и буры. Вылет и угол менять только наверху.
+    Stop();
+    step=Step.RaiseBase;
+}
 // Делим общую скорость пропорционально оставшемуся пути каждого поршня.
 // Замедление перед целью уменьшает перелёт между вызовами Update10.
 bool Drive(Axis a,double target,double speed,bool endStop=false)
@@ -766,7 +801,24 @@ bool Rotate(double target,double delta)
 {
     if(rotor==null) return true;
     double e=target-angle;
-    if(Math.Abs(e)<=AngleTol()) { HaltRotor(rotor); turnIdle=0; return true; }
+    if(settling || settleElapsed>0) {
+        settleElapsed+=dt;
+        Require(settleElapsed<timeout,"Стрела не стабилизируется");
+    }
+    if(settling) {
+        if(Math.Abs(e)<=AngleTol()*AngleHoldFactor && rotor.RotorLock) {
+            if(Math.Abs(delta)<=Math.Min(0.01,AngleTol()*0.25)) settleTime+=dt;
+            else settleTime=0;
+            return settleTime>=SettleSeconds;
+        }
+        settling=false;
+        settleTime=0;
+    }
+    if(Math.Abs(e)<=AngleTol()) {
+        HaltRotor(rotor);
+        settling=true; settleTime=0; turnIdle=0;
+        return false;
+    }
     turnIdle=Math.Abs(delta)>0.001 ? 0 : turnIdle+dt;
     Require(turnIdle<timeout,"Заклинила стрела");
     rotor.RotorLock=false;
@@ -809,12 +861,13 @@ bool Spinning()
     feed=Math.Min(limit,feed+spin*HalfTurnDepth/30*dt);
     return true;
 }
-void ReturnUp() { Stop(); step=Step.RaiseBase; }
+void ReturnUp() { Stop(); alignmentRetries=0; step=Step.RaiseBase; }
 // Маршрут не пересчитываем. Для возврата используем ссылки на приводы,
 // закреплённые за каждой осью при калибровке, даже если изменились группы.
 void BeginSafeHome()
 {
     Stop();
+    alignmentRetries=0;
     if(!safeHome)
         pendingPass=step!=Step.Idle && step!=Step.Done && index<plan.Count;
     safeHome=true; home=true; paused=true;
@@ -908,7 +961,7 @@ void RunService(double delta)
 }
 // Меняем только число в нужной секции. Сохраняем комментарии, пробелы,
 // переводы строк и отложенные изменения маршрута.
-void ChangeSpeed(int change)
+void ChangeSpeed(int change,bool reset=false)
 {
     string raw=Me.CustomData;
     double current;
@@ -919,11 +972,11 @@ void ChangeSpeed(int change)
     } else {
         var data=new MyIni();
         if(!data.TryParse(raw)) { warning="Ошибка Custom Data"; return; }
-        current=OldSpeed(data) ? 70 : data.Get(Section,"DrillingSpeed").ToDouble(-1);
-        if(!(current>=1 && current<=100)) { warning="Проверь DrillingSpeed"; return; }
+        current=OldSpeed(data) ? DefaultSpeed : data.Get(Section,"DrillingSpeed").ToDouble(-1);
+        if(!(current>=1 && current<=MaxSpeed)) { warning="Проверь DrillingSpeed"; return; }
         warning="";
     }
-    double next=Math.Max(1,Math.Min(100,current+change));
+    double next=reset ? DefaultSpeed : Math.Max(1,Math.Min(MaxSpeed,current+change));
     if(next==current) return;
     bool active=false;
     int start=0;
@@ -1000,6 +1053,7 @@ void Command(string cmd)
     } else if(cmd=="RESUME") {
         Require(step!=Step.Idle && step!=Step.Done,"Используй START");
         Stop();
+        alignmentRetries=0;
     } else { note="Неизвестная команда"; return; }
     paused=false; fault=note=wait="";
 }
@@ -1019,7 +1073,10 @@ void Run(double delta)
     if(!useBase && !safeHome) Require(At(foot,0),"Сдвиг основания");
     if(step==Step.MoveArm || step==Step.Turn) Require(Up(),"Головка не поднята");
     if(drilling) {
-        Require(Aligned(t),"Смещение стрелы");
+        if(!Aligned(t) || (rotor!=null && !rotor.RotorLock)) {
+            RecoverAlignment(t);
+            return;
+        }
         if(!Spinning()) {
             foreach(var p in down.p) p.Velocity=0;
             foreach(var p in foot.p) p.Velocity=0;
@@ -1038,8 +1095,12 @@ void Run(double delta)
             if(Drive(arm,t.x,travel)) step=Step.Turn;
             break;
         case Step.Turn:
-            Require(At(arm,t.x),"Смещение вылета");
+            if(!At(arm,t.x)) {
+                RecoverAlignment(t);
+                break;
+            }
             if(Rotate(t.a,delta)) {
+                settling=false; settleTime=settleElapsed=0;
                 if(returning) {
                     if(safeHome) {
                         Stop(); paused=true; safeHome=home=false;
@@ -1083,8 +1144,8 @@ public void Main(string argument,UpdateType source)
         if(animating && frameTime>=FramePeriod-0.0005) Paint();
         return;
     }
-    if(cmd=="SPEED+" || cmd=="SPEED-") {
-        ChangeSpeed(cmd=="SPEED+" ? SpeedStep : -SpeedStep);
+    if(cmd=="SPEED+" || cmd=="SPEED-" || cmd=="SPEEDRESET") {
+        ChangeSpeed(cmd=="SPEED+" ? SpeedStep : -SpeedStep,cmd=="SPEEDRESET");
         Save();
         // Нажатие между тактами не должно имитировать остановку ротора.
         screenTime=1;
@@ -1141,7 +1202,7 @@ void TextLCD(IMyTextPanel panel,string title,string body,bool alert)
 {
     if(panel==null) return;
     panel.ContentType=ContentType.TEXT_AND_IMAGE;
-    panel.Font="Monospace"; panel.FontSize=panel==status ? 0.63f : 0.76f; panel.TextPadding=3;
+    panel.Font="Monospace"; panel.FontSize=panel==status ? 0.63f : 0.58f; panel.TextPadding=3;
     panel.Alignment=TextAlignment.LEFT;
     panel.BackgroundColor=new Color(5,15,25);
     panel.FontColor=alert ? new Color(255,185,70) : new Color(105,220,255);
@@ -1182,6 +1243,10 @@ void Display()
         paused ? (note!="" ? note : "Пауза") : wait!="" ? wait : labels[(int)step];
     if(!paused && !service && wait=="" && trackingHead && feed==0)
         msg=headIdle>0 ? "Ожидание вращения" : "Разгон головки";
+    if(!paused && !service && !safeHome && wait=="") {
+        if(step==Step.Turn && settling) msg="Стабилизация стрелы";
+        else if(alignmentRetries>0 && step>=Step.RaiseBase && step<=Step.Turn) msg="Коррекция стрелы";
+    }
     string hint=Hint();
     string info=msg+"\n"+(hint=="" ? "" : hint+"\n");
     if(missing) info+="Нет АКБ! Контроль выкл.\n";
@@ -1199,11 +1264,21 @@ void Display()
     }
     Echo(tag+"v"+VersionNo+"\n"+info);
     TextLCD(status,"БУРОВАЯ",info,alert);
+    string alignment="";
+    if(ready && !service) {
+        Point target=Target();
+        alignment=Row("Цель, град",target.a.ToString("0.000"))+
+            Row("Угол, град",angle.ToString("0.000"))+
+            Row("Отклонение, град",(angle-target.a).ToString("0.000"))+
+            Row("Допуск, град",(AngleTol()*AngleHoldFactor).ToString("0.000"))+
+            Row("Ошибка вылета, м",ArmError(target).ToString("0.000"))+
+            Row("Коррекции",alignmentRetries+"/"+MaxAlignmentRetries);
+    }
     TextLCD(diagnostics,"ДИАГНОСТИКА",Row("Основание",Health(foot.p))+
         Row("Стрела",Health(arm.p))+Row("Погружение",Health(down.p))+
         Row("Ротор базы",Health(bases))+Row("Ротор буров",Health(heads))+
         Row("Буры",Health(drills))+Row("Заполнение",F(fill)+"%")+
-        Row("Заряд АКБ",!guard ? "откл." : safeHome || service ? "обход" : missing ? "нет АКБ! обход" : F(battery)+"%")+msg+"\n"+hint,alert);
+        Row("Заряд АКБ",!guard ? "откл." : safeHome || service ? "обход" : missing ? "нет АКБ! обход" : F(battery)+"%")+alignment+msg+"\n"+hint,alert);
 }
 
 // TouchScreenAPI для ПБ. Мод отдаёт делегаты через свойство на Me.
@@ -1284,8 +1359,9 @@ bool Available(string c)
     if(c=="CALIBRATE") return paused;
     if(!ready) return false;
     if(c=="SAFEHOME") return service || !safeHome || paused;
-    if(c=="SPEED+") return percent<100;
+    if(c=="SPEED+") return percent<MaxSpeed;
     if(c=="SPEED-") return percent>1;
+    if(c=="SPEEDRESET") return percent!=DefaultSpeed;
     if(service) return false;
     if(c=="REFRESH") return true;
     if(safeHome) return false;
@@ -1392,8 +1468,8 @@ void DrawControl()
             float y=top+2*pitch;
             Button("SPEED-","−10",left,y,col-gap,h,ice);
             Button("SPEED+","+10",left+2*col,y,col-gap,h,ice);
-            Middle("БУРЕНИЕ",left+area/2,y+h/2-24,0.49f,muted);
-            Middle(ready ? percent+" %" : "—",left+area/2,y+h/2-8,0.93f,white);
+            Middle(ready ? percent+" %" : "—",left+area/2,y+2,0.85f,white);
+            Button("SPEEDRESET","СБРОС 70 %",left+col,y+h*0.53f,col-gap,h*0.47f,ice);
         } else {
             Button("SERVICE","СЕРВИС",left,top,half,h,ice);
             Button("SAFEHOME","ДОМОЙ БЕЗ СБРОСА",left+half+gap,top,half,h,ice);
@@ -1508,6 +1584,8 @@ string StateText()
     if(wait!="") return wait;
     if(!ready) return "Нет калибровки";
     if(paused && step!=Step.Done && step!=Step.Idle) return "Пауза";
+    if(step==Step.Turn && settling) return "Стабилизация стрелы";
+    if(alignmentRetries>0 && step>=Step.RaiseBase && step<=Step.Turn) return "Коррекция стрелы";
     return labels[(int)step];
 }
 bool ActivePoint() { return !service && !home && step!=Step.Idle && index<plan.Count; }
